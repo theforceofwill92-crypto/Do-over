@@ -1,0 +1,255 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.FormatListNumbered
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.components.BroadcastHeader
+import com.example.ui.modals.*
+import com.example.ui.screens.*
+import com.example.ui.theme.*
+import com.example.viewmodel.CommishTab
+import com.example.viewmodel.CommissionerViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            CommishSimTheme {
+                CommissionerApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.statusMessage) {
+        val msg = uiState.statusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
+        }
+    }
+
+    if (uiState.isLoading) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = BroadcastAmber)
+        }
+        return
+    }
+
+    val league = uiState.activeLeague
+
+    if (league == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 560.dp)
+        ) {
+            SetupWizardScreen(
+                legacyCount = uiState.legacyArchive.size,
+                onOpenLegacyArchive = { viewModel.setShowLegacyArchive(true) },
+                onLaunchDynasty = viewModel::startNewDynasty
+            )
+            if (uiState.showLegacyArchive) {
+                LegacyArchiveModal(
+                    entries = uiState.legacyArchive,
+                    onDismiss = { viewModel.setShowLegacyArchive(false) }
+                )
+            }
+        }
+        return
+    }
+
+    if (uiState.selectedTab != CommishTab.DESK) {
+        BackHandler {
+            viewModel.selectTab(CommishTab.DESK)
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = BroadcastBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            BroadcastHeader(
+                league = league,
+                onOpenArchive = { viewModel.setShowLegacyArchive(true) }
+            )
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = BroadcastSurface,
+                contentColor = TextPrimary,
+                windowInsets = WindowInsets.navigationBars
+            ) {
+                CommishTab.entries.forEach { tab ->
+                    val selected = uiState.selectedTab == tab
+                    val icon = when (tab) {
+                        CommishTab.DESK -> if (selected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
+                        CommishTab.STANDINGS -> if (selected) Icons.Filled.FormatListNumbered else Icons.Outlined.FormatListNumbered
+                        CommishTab.PLAYERS -> if (selected) Icons.Filled.Groups else Icons.Outlined.Groups
+                        CommishTab.OFFICE -> if (selected) Icons.Filled.AccountBalance else Icons.Outlined.AccountBalance
+                    }
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { viewModel.selectTab(tab) },
+                        icon = { Icon(icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = BroadcastBg,
+                            selectedTextColor = BroadcastAmber,
+                            indicatorColor = BroadcastAmber,
+                            unselectedIconColor = TextSecondary,
+                            unselectedTextColor = TextSecondary
+                        )
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (uiState.selectedTab) {
+                CommishTab.DESK -> DeskScreen(
+                    league = league,
+                    onSimWeek = viewModel::simOneWeek,
+                    onSimFourWeeks = { viewModel.simWeeks(4) },
+                    onOpenBoxScore = viewModel::openBoxScore,
+                    onOpenTeamDetail = viewModel::openTeamDetail,
+                    onOpenScheduleCustomizer = { viewModel.openScheduleCustomizer(true) },
+                    onGoToOffice = { viewModel.selectTab(CommishTab.OFFICE) }
+                )
+                CommishTab.STANDINGS -> StandingsScreen(
+                    league = league,
+                    onOpenTeamDetail = viewModel::openTeamDetail,
+                    onOpenBoxScore = viewModel::openBoxScore,
+                    onOpenScheduleCustomizer = { viewModel.openScheduleCustomizer(true) }
+                )
+                CommishTab.PLAYERS -> PlayersScreen(
+                    league = league,
+                    onOpenPlayerDetail = viewModel::openPlayerDetail
+                )
+                CommishTab.OFFICE -> FrontOfficeScreen(
+                    league = league,
+                    onSignBroadcast = viewModel::signBroadcastDeal,
+                    onSignSponsor = viewModel::signSponsorDeal,
+                    onSetInsurance = viewModel::setInsuranceTier,
+                    onToggleLeagueRule = viewModel::toggleLeagueRule,
+                    onToggleConferenceRule = viewModel::toggleConferenceRule,
+                    onSetPlayoffPreset = viewModel::setPlayoffPreset,
+                    onSetWorldChampionshipFormat = viewModel::setWorldChampionshipFormat,
+                    onToggleExpansionLotteryBan = viewModel::toggleExpansionLotteryBan,
+                    onExtendCba = viewModel::negotiateEarlyCbaExtension,
+                    onExpandLeague = viewModel::expandLeague,
+                    onRunAutoRealign = viewModel::runAutoRealignment,
+                    onRetireDynasty = { viewModel.archiveCurrentAndReset(isRetirement = true) }
+                )
+            }
+        }
+    }
+
+    // Single Active Modal Guard: strictly one active bottom-sheet at a time
+    when {
+        league.firedReason != null -> {
+            GameOverModal(
+                league = league,
+                onArchiveAndStartNew = { viewModel.archiveCurrentAndReset(isRetirement = false) }
+            )
+        }
+        league.activeCrisis != null -> {
+            CrisisModal(
+                crisis = league.activeCrisis,
+                onSelectOption = viewModel::resolveCrisis
+            )
+        }
+        uiState.showScheduleCustomizer -> {
+            ScheduleCustomizerModal(
+                league = league,
+                onSwapByes = viewModel::swapTeamByes,
+                onLockMatchup = viewModel::lockPrimeMatchup,
+                onUnlockMatchup = viewModel::unlockPrimeMatchup,
+                onDismiss = { viewModel.openScheduleCustomizer(false) }
+            )
+        }
+        uiState.rebrandTargetTeam != null -> {
+            TeamRebrandEditor(
+                team = uiState.rebrandTargetTeam!!,
+                isRelocation = uiState.rebrandIsRelocation,
+                onSave = viewModel::applyTeamRebrand,
+                onDismiss = { viewModel.openRebrandEditor(null) }
+            )
+        }
+        uiState.selectedBoxScoreGame != null -> {
+            BoxScoreModal(
+                game = uiState.selectedBoxScoreGame!!,
+                league = league,
+                onDismiss = { viewModel.openBoxScore(null) }
+            )
+        }
+        uiState.selectedPlayerDetail != null -> {
+            PlayerDetailModal(
+                player = uiState.selectedPlayerDetail!!,
+                league = league,
+                onDismiss = { viewModel.openPlayerDetail(null) }
+            )
+        }
+        uiState.selectedTeamDetail != null -> {
+            TeamDetailModal(
+                team = uiState.selectedTeamDetail!!,
+                league = league,
+                onPlaceBlindTrust = viewModel::placeTeamInBlindTrust,
+                onSellTeam = viewModel::sellLeagueOwnedTeam,
+                onOpenRebrand = { team, isRelocation -> viewModel.openRebrandEditor(team, isRelocation) },
+                onOpenPlayer = { player ->
+                    viewModel.openTeamDetail(null)
+                    viewModel.openPlayerDetail(player)
+                },
+                onOpenBoxScore = { game ->
+                    viewModel.openTeamDetail(null)
+                    viewModel.openBoxScore(game)
+                },
+                onDismiss = { viewModel.openTeamDetail(null) }
+            )
+        }
+        uiState.showLegacyArchive -> {
+            LegacyArchiveModal(
+                entries = uiState.legacyArchive,
+                onDismiss = { viewModel.setShowLegacyArchive(false) }
+            )
+        }
+    }
+}

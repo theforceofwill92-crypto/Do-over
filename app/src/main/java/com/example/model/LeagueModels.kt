@@ -1,0 +1,354 @@
+package com.example.model
+
+data class LeagueState(
+    // Identity & Meta
+    val commissionerName: String = "Alex Vance",
+    val leagueName: String = "Premier Pro League",
+    val sport: String = "football", // "football" | "basketball" | "baseball" | "hockey"
+    val playerMakeup: String = "men", // "men" | "women" | "mixed"
+    val eraId: String = "modern_streaming", // "1970s_merger" | "1990s_boom" | "modern_streaming" | "global_superleague"
+    val archetype: String = "mogul", // "mogul" | "diplomat" | "traditionalist"
+    val year: Int = 2026,
+    val week: Int = 1,
+    val seasonsCompleted: Int = 0,
+    val firedReason: String? = null,
+    val isRetired: Boolean = false,
+    val championshipsAwarded: Int = 0,
+    val peakCash: Double = 50.0,
+    val lowFanBoycottWeeks: Int = 0,
+
+    // Economy, Insurance & Political Faction Meters (0-100)
+    val leagueCash: Double = 50.0, // $Millions (< -25 at offseason triggers Insolvency Firing)
+    val salaryCap: Double = 150.0, // $Millions
+    val luxuryTaxPool: Double = 0.0,
+    val smallMarketApproval: Int = 65,
+    val bigMarketApproval: Int = 65,
+    val unionHappiness: Int = 65,
+    val fanSentiment: Int = 70, // 30-40 Social Outrage, <25 Boycott (2+ weeks), <10 Confidence Vote
+    val sponsorTrust: Int = 75,
+    val tvHype: Int = 65,
+
+    val leagueInsurance: LeagueInsurance = LeagueInsurance(),
+
+    // Labor & CBA
+    val cbaYearsLeft: Int = 5,
+    val lockoutState: LockoutState = LockoutState(),
+
+    // Structural Alignment, Rules & Postseason
+    val alignment: LeagueAlignment = LeagueAlignment(),
+
+    // Media, Sponsors & Rival League
+    val broadcastDeals: BroadcastDeals = BroadcastDeals(),
+    val leagueSponsors: LeagueSponsors = LeagueSponsors(),
+    val rivalLeague: RivalLeague = RivalLeague(),
+
+    // Entities & Crisis Director
+    val teams: List<Team> = emptyList(),
+    val players: List<Player> = emptyList(),
+    val schedule: List<ScheduledGame> = emptyList(),
+    val activeCrisis: ActiveCrisis? = null,
+    val newsTicker: List<NewsItem> = emptyList(),
+    val hallOfFame: List<HallOfFameEntry> = emptyList(),
+    val recordBook: Map<String, RecordEntry> = emptyMap(),
+    val championsHistory: List<ChampionRecord> = emptyList(),
+    val notableArchiveGames: List<ScheduledGame> = emptyList()
+)
+
+data class LeagueInsurance(
+    val tier: String = "standard", // "none" ($0) | "standard" ($8M) | "comprehensive" ($20M)
+    val annualPremium: Double = 8.0,
+    val rateHikeYears: Int = 0
+)
+
+data class LockoutState(
+    val active: Boolean = false,
+    val stage: Int = 0, // 0 = None, 1 = Preseason Canceled, 2 = Half-Season Canceled, 3 = Full Season Canceled
+    val consecutiveCanceledSeasons: Int = 0 // >= 2 triggers Firing Game Over
+)
+
+data class Division(
+    val id: String,
+    val name: String,
+    val conferenceId: String,
+    val continentBloc: String
+)
+
+data class LockedMatchupSpec(
+    val id: String,
+    val week: Int,
+    val homeId: String,
+    val awayId: String,
+    val holidayTag: String = "Prime Showcase"
+)
+
+data class LeagueAlignment(
+    val conferences: List<String> = listOf("National", "American"),
+    val divisions: List<Division> = emptyList(),
+    val leagueRules: List<String> = emptyList(),
+    val conferenceRules: Map<String, List<String>> = emptyMap(),
+    val byeWeeksPerTeam: Int = 1,
+    val playoffPreset: String = "wildcard", // "pennant_only" | "wildcard" | "expanded_14"
+    val finalsFormat: String = "superBowlNeutral", // "superBowlNeutral" | "bestOf7"
+    val worldChampionshipFormat: String = "neutralSuperBowl", // "neutralSuperBowl" | "split232" | "finalFour"
+    val expansionLotteryBan: Boolean = true,
+    val promisedExpansionCity: String? = null,
+    val travelWarning: String? = null,
+    val lockedMatchups: List<LockedMatchupSpec> = emptyList()
+)
+
+data class BroadcastDeal(
+    val id: String,
+    val slot: String, // "flagshipNetwork" | "cablePackage" | "streamingExclusive" | "pacificStreamingSlot"
+    val partnerName: String,
+    val annualValueMillions: Double,
+    val hypeBonus: Int,
+    val yearsRemaining: Int,
+    val marketRequirement: Int = 50
+)
+
+data class BroadcastDeals(
+    val flagshipNetwork: BroadcastDeal? = null,
+    val cablePackage: BroadcastDeal? = null,
+    val streamingExclusive: BroadcastDeal? = null,
+    val pacificStreamingSlot: BroadcastDeal? = null
+)
+
+data class SponsorDeal(
+    val id: String,
+    val category: String, // "apparel" | "beverage" | "tech" | "betting"
+    val brandName: String,
+    val annualValueMillions: Double,
+    val minSponsorTrust: Int,
+    val scandalMultiplier: Int = 1
+)
+
+data class LeagueSponsors(
+    val apparel: SponsorDeal? = null,
+    val beverage: SponsorDeal? = null,
+    val tech: SponsorDeal? = null,
+    val betting: SponsorDeal? = null // 3x Gambling Scandal multiplier when active
+)
+
+data class RivalLeague(
+    val isActive: Boolean = false,
+    val name: String = "",
+    val capital: Double = 0.0,
+    val hype: Int = 0,
+    val poachedPlayers: List<String> = emptyList()
+)
+
+data class HeadCoach(
+    val name: String = "",
+    val scheme: String = "Balanced" // "AirRaid" | "TempoBlitz" | "GrindItOut" | "SmallBall" | "Balanced"
+)
+
+data class TeamBranding(
+    val primaryColor: Long,
+    val secondaryColor: Long,
+    val badgeStyle: String // "shield" | "circle" | "hexagon" | "diamond"
+)
+
+data class Team(
+    val id: String,
+    val name: String,
+    val city: String,
+    val abbreviation: String,
+    val country: String,
+    val continentBloc: String,
+    val timeZoneBelt: String,
+    val currencyZone: String,
+    val marketTier: String, // "small" | "medium" | "big"
+    val conferenceId: String,
+    val divisionId: String,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val ties: Int = 0,
+    val pointsFor: Int = 0,
+    val pointsAgainst: Int = 0,
+    val fatigue: Int = 0,
+    val isLeagueOwned: Boolean = false,
+    val conflictMeter: Int = 0,
+    val weeksHeld: Int = 0,
+    val blindTrustActive: Boolean = false,
+    val sharedStadiumWithTeamId: String? = null,
+    val localTvModel: String = "RSN_Traditional", // "RSN_Traditional" | "Direct_To_Consumer" | "League_Pooled" | "Collapsed"
+    val stadiumStatus: String = "Modern", // "Modern" | "Aging" | "Shared" | "Expansion_Temp"
+    val headCoach: HeadCoach = HeadCoach(),
+    val branding: TeamBranding,
+    val cinderellaBuffWeeks: Int = 0,
+    val payroll: Double = 120.0,
+    val championships: Int = 0
+)
+
+data class PlayerSeasonLog(
+    val year: Int,
+    val teamAbbr: String,
+    val gamesPlayed: Int,
+    val primaryStat: Int,
+    val secondaryStat: Int,
+    val tertiaryStat: Int,
+    val mvpVotes: Int = 0
+)
+
+data class Player(
+    val id: String,
+    val name: String,
+    val gender: String, // "M" | "F"
+    val age: Int,
+    val position: String,
+    val rating: Int,
+    val usageRate: Int,
+    val teamId: String,
+    val morale: Int = 75,
+    val grievanceTag: String? = null, // "Contract" | "Role" | "Market" | "Safety" | "Rule_Bias"
+    val isGenerational: Boolean = false,
+    val archetype: String,
+    val draftYear: Int,
+    val draftPick: Int,
+    val seasonLogs: List<PlayerSeasonLog> = emptyList(),
+    val milestones: List<String> = emptyList(),
+    val injuryWeeks: Int = 0,
+    val careerInjuries: Int = 0,
+    val bannedForLife: Boolean = false,
+    val currentPrimaryStat: Int = 0,
+    val currentSecondaryStat: Int = 0,
+    val currentTertiaryStat: Int = 0,
+    val gamesPlayedThisYear: Int = 0
+)
+
+data class PeriodSplit(
+    val label: String,
+    val homeScore: Int,
+    val awayScore: Int
+)
+
+data class BoxScorePlayerStat(
+    val playerId: String,
+    val playerName: String,
+    val teamId: String,
+    val position: String,
+    val stat1: Int,
+    val stat2: Int,
+    val stat3: Int,
+    val stat4: Int,
+    val gameGrade: Double
+)
+
+data class BoxScore(
+    val gameId: String,
+    val week: Int,
+    val homeScore: Int,
+    val awayScore: Int,
+    val mvpPlayerId: String,
+    val mvpName: String,
+    val mvpSummary: String,
+    val attendance: Int,
+    val tvViewersMillions: Double,
+    val isPlayoff: Boolean = false,
+    val isRecordBreaking: Boolean = false,
+    val recordNote: String? = null,
+    val isScandalTagged: Boolean = false,
+    val periodSplits: List<PeriodSplit> = emptyList(),
+    val homeConferenceRulesApplied: List<String> = emptyList(),
+    val playerStats: List<BoxScorePlayerStat> = emptyList()
+)
+
+data class ScheduledGame(
+    val id: String,
+    val week: Int,
+    val homeId: String,
+    val awayId: String,
+    val broadcastSlot: String, // "regional" | "primeTime" | "streaming"
+    val hypeScore: Int,
+    val played: Boolean = false,
+    val canceledByLockout: Boolean = false,
+    val isPlayoff: Boolean = false,
+    val playoffRoundLabel: String? = null,
+    val boxScore: BoxScore? = null,
+    val isFlaggedScandal: Boolean = false,
+    val isRematchTarget: Boolean = false,
+    val isLockedMatchup: Boolean = false,
+    val holidayTag: String? = null,
+    val isOverseasShowcase: Boolean = false
+)
+
+data class CrisisOption(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val cashDelta: Double = 0.0,
+    val smallMarketDelta: Int = 0,
+    val bigMarketDelta: Int = 0,
+    val unionDelta: Int = 0,
+    val fanDelta: Int = 0,
+    val sponsorDelta: Int = 0,
+    val tvHypeDelta: Int = 0,
+    val specialEffect: String = "none"
+)
+
+data class ActiveCrisis(
+    val id: String,
+    val type: String, // "gambling_scandal" | "cba_lockout" | "fan_boycott" | "confidence_vote" | "league_owned_conflict" | "rival_poaching" | "expansion_drama" | "tv_collapse" | "rule_controversy" | "catastrophe_claim"
+    val stage: Int = 1,
+    val title: String,
+    val headline: String,
+    val description: String,
+    val severity: String, // "WARNING" | "CRITICAL" | "EMERGENCY"
+    val affectedTeamId: String? = null,
+    val affectedPlayerId: String? = null,
+    val affectedGameId: String? = null,
+    val options: List<CrisisOption> = emptyList()
+)
+
+data class NewsItem(
+    val id: String,
+    val year: Int,
+    val week: Int,
+    val category: String, // "GAME" | "CRISIS" | "BUSINESS" | "LABOR" | "HOF"
+    val headline: String
+)
+
+data class HallOfFameEntry(
+    val playerId: String,
+    val name: String,
+    val position: String,
+    val inductedYear: Int,
+    val primaryTeamAbbr: String,
+    val careerPeakRating: Int,
+    val careerHighlight: String
+)
+
+data class RecordEntry(
+    val recordKey: String,
+    val label: String,
+    val holderName: String,
+    val teamAbbr: String,
+    val value: Int,
+    val yearSet: Int
+)
+
+data class ChampionRecord(
+    val year: Int,
+    val teamId: String,
+    val teamName: String,
+    val teamAbbr: String,
+    val runnerUpAbbr: String,
+    val finalsScore: String,
+    val mvpName: String
+)
+
+data class LegacyArchiveEntry(
+    val id: String,
+    val commissionerName: String,
+    val leagueName: String,
+    val sport: String,
+    val eraId: String,
+    val archetype: String,
+    val yearsServed: Int,
+    val finalYear: Int,
+    val championshipsAwarded: Int,
+    val finalCash: Double,
+    val peakCash: Double,
+    val endStatus: String, // "RETIRED" | "FIRED"
+    val reason: String
+)

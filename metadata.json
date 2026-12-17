@@ -1,0 +1,6 @@
+{
+  "name": "Commish Sim",
+  "description": "Deep sports-agnostic Mobile Commissioner Simulator with multi-era leagues, CBA & lockouts, broadcast & sponsor deals, crisis director, and legacy archives.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
