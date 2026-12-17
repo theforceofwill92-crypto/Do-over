@@ -66,3 +66,11 @@ data class OffseasonWizardState(
     val draftedWonderkidSummary: String? = null,
     val completedSteps: List<Int> = emptyList()
 )
+
+data class CbaSummitState(
+    val active: Boolean = false,
+    val revenueSplitClause: Int = 1, // 0 = Owner 53/47, 1 = Balanced 50/50, 2 = Player 47/53
+    val capStructureClause: Int = 1, // 0 = Hard Cap Freeze, 1 = Soft Cap + Luxury Tax, 2 = +12% Cap Surge
+    val scheduleByeClause: Int = 0, // 0 = Standard 1 Bye, 1 = +1 Game & 2nd Bye Week, 2 = Reduced Load Slate
+    val disciplineClause: Int = 1 // 0 = Commish Final Authority, 1 = Neutral Arbiter, 2 = Player Speech Shield
+)

@@ -17,12 +17,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.model.ActiveCrisis
 import com.example.model.CrisisOption
+import com.example.model.ScheduledGame
 import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CrisisModal(
     crisis: ActiveCrisis,
+    flaggedGame: ScheduledGame? = null,
+    onInspectBoxScore: ((ScheduledGame) -> Unit)? = null,
     onSelectOption: (CrisisOption) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -53,9 +56,10 @@ fun CrisisModal(
             ) {
                 Icon(Icons.Filled.Warning, contentDescription = "Crisis Alert", tint = accent)
                 Spacer(Modifier.width(8.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    val actTag = if (crisis.totalActs > 1) " • ACT ${crisis.stage} OF ${crisis.totalActs}" else ""
                     Text(
-                        text = "${crisis.severity} • BREAKING NEWS",
+                        text = "${crisis.severity}$actTag • BREAKING NEWS",
                         style = MaterialTheme.typography.labelSmall,
                         color = accent
                     )
@@ -77,6 +81,41 @@ fun CrisisModal(
                 style = MaterialTheme.typography.bodyLarge,
                 color = TextSecondary
             )
+
+            val anomalyNote = flaggedGame?.boxScore?.scandalAnomalyNote
+            if (flaggedGame != null && flaggedGame.boxScore != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BroadcastRed.copy(alpha = 0.10f))
+                        .border(1.dp, BroadcastRed.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "FLAGGED TELEMETRY • WEEK ${flaggedGame.week} (${flaggedGame.boxScore.awayScore}-${flaggedGame.boxScore.homeScore})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BroadcastRed
+                    )
+                    if (!anomalyNote.isNullOrBlank()) {
+                        Text(
+                            text = anomalyNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
+                        )
+                    }
+                    if (onInspectBoxScore != null) {
+                        OutlinedButton(
+                            onClick = { onInspectBoxScore(flaggedGame) },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastAmber)
+                        ) {
+                            Text("Inspect Flagged Box Score Anomaly")
+                        }
+                    }
+                }
+            }
 
             HorizontalDivider(color = BroadcastBorder)
 

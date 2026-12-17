@@ -327,13 +327,16 @@ object SimEngine {
             val effSponsor: (SponsorDeal?) -> Double = { d ->
                 if (d == null) 0.0 else if (d.slashedByDemandFailure) d.annualValueMillions * 0.5 else d.annualValueMillions
             }
+            val apparelRev = effSponsor(currentState.leagueSponsors.apparel) * (if (currentState.merchBoostActive) 1.15 else 1.0)
+            val bettingRev = effSponsor(currentState.leagueSponsors.betting) * (if (currentState.propBetsBanned) 0.75 else 1.0)
             val weeklySponsor = (
-                effSponsor(currentState.leagueSponsors.apparel) +
+                apparelRev +
                     effSponsor(currentState.leagueSponsors.beverage) +
                     effSponsor(currentState.leagueSponsors.tech) +
-                    effSponsor(currentState.leagueSponsors.betting)
+                    bettingRev
                 ) / regWeeks.toDouble()
-            val weeklyNamingRights = teamsMap.values.sumOf { it.namingRights?.annualRevenueMillions ?: 0.0 } / (regWeeks.toDouble() * 4.0)
+            val concessionsMult = if (currentState.concessionsPenaltyActive) 0.88 else 1.0
+            val weeklyNamingRights = (teamsMap.values.sumOf { it.namingRights?.annualRevenueMillions ?: 0.0 } / (regWeeks.toDouble() * 4.0)) * concessionsMult
             val sharingStabilizer = (currentState.revenueSharingRate / 25.0) * 0.45
             val leagueOwnedDrain = teamsMap.values.count { it.isLeagueOwned } * 1.4
             val replayTechCost = if ("automated_officiating" in currentState.alignment.leagueRules) 0.4 else 0.0
@@ -515,12 +518,17 @@ object SimEngine {
             }
         }
 
-        // Evaluate Crisis Director (strictly guarded inside CrisisData) & Postseason Showcases
+        // Evaluate Crisis Director (strictly guarded) & Postseason Showcases
         if (intermediateState.firedReason == null) {
             if (currentWeek <= regWeeks) {
-                val crisis = CrisisData.evaluateWeeklyCrisis(intermediateState, rng)
-                if (crisis != null) {
-                    intermediateState = intermediateState.copy(activeCrisis = crisis)
+                val batchAResult = com.example.data.CrisisBatchACatalog.evaluateWeeklyBatchACrisis(intermediateState, rng)
+                if (batchAResult != null) {
+                    intermediateState = batchAResult.first.copy(activeCrisis = batchAResult.second)
+                } else {
+                    val crisis = CrisisData.evaluateWeeklyCrisis(intermediateState, rng)
+                    if (crisis != null) {
+                        intermediateState = intermediateState.copy(activeCrisis = crisis)
+                    }
                 }
             }
             if (intermediateState.activeCrisis == null && intermediateState.week in (regWeeks + 1)..maxPlayoffWeek) {
@@ -725,57 +733,14 @@ object SimEngine {
             rng = rng
         )
 
-        // Check CBA expiration lockout trigger
+        // Check CBA expiration -> open full-screen CBA Bargaining Summit
         val nextLockout = if (nextCbaYears == 0 && !state.lockoutState.active) {
             LockoutState(active = true, stage = 1, consecutiveCanceledSeasons = nextConsecutiveCanceled)
         } else {
             LockoutState(active = false, stage = 0, consecutiveCanceledSeasons = nextConsecutiveCanceled)
         }
-
-        val lockoutCrisis = if (nextLockout.active) {
-            ActiveCrisis(
-                id = "crisis_cba_$nextYear",
-                type = "cba_lockout",
-                stage = 1,
-                title = "CBA EXPIRED: LOCKOUT STAGE 1",
-                headline = "Owners & Union fail to reach deal! Preseason & opening weeks threatened.",
-                description = "Your Collective Bargaining Agreement has expired. Negotiate a new 5-year CBA immediately or risk escalating season cancellations (2 canceled seasons = firing).",
-                severity = "EMERGENCY",
-                options = listOf(
-                    CrisisOption(
-                        id = "union_friendly_cba",
-                        label = "Raise Cap +12% & Revenue Share (-$15M)",
-                        subtitle = "Ends Lockout immediately with a 5-year CBA.",
-                        cashDelta = -15.0,
-                        unionDelta = 16,
-                        bigMarketDelta = -6,
-                        smallMarketDelta = -4,
-                        fanDelta = 10,
-                        specialEffect = "resolve_cba_cap_up"
-                    ),
-                    CrisisOption(
-                        id = "owner_friendly_cba",
-                        label = "Enforce Hard Split & Guarantee 4 Years",
-                        subtitle = "Requires Union Happiness >= 45 or risks escalation.",
-                        cashDelta = -5.0,
-                        smallMarketDelta = 10,
-                        bigMarketDelta = 10,
-                        unionDelta = -10,
-                        fanDelta = 4,
-                        specialEffect = "resolve_cba_owner"
-                    ),
-                    CrisisOption(
-                        id = "stall_lockout",
-                        label = "Hold the Line & Escalate Lockout",
-                        subtitle = "Saves cash now, advances Lockout toward Half-Season Cancellation.",
-                        unionDelta = -15,
-                        fanDelta = -12,
-                        sponsorDelta = -8,
-                        specialEffect = "escalate_lockout"
-                    )
-                )
-            )
-        } else null
+        val nextCbaSummit = if (nextCbaYears == 0) state.cbaSummit.copy(active = true) else state.cbaSummit.copy(active = false)
+        val lockoutCrisis: ActiveCrisis? = null
 
         // Broadcast deals decrement
         val decDeal: (BroadcastDeal?) -> BroadcastDeal? = { d ->
@@ -827,6 +792,7 @@ object SimEngine {
             leagueInsurance = state.leagueInsurance.copy(annualPremium = premium, rateHikeYears = nextRateHike),
             cbaYearsLeft = nextCbaYears,
             lockoutState = nextLockout,
+            cbaSummit = nextCbaSummit,
             broadcastDeals = nextDeals,
             alignment = state.alignment.copy(lockedMatchups = emptyList()),
             teams = resetTeams,
@@ -1101,7 +1067,7 @@ object SimEngine {
 
         news.add(0, NewsItem("n_res_${crisis.id}", state.year, state.week, "CRISIS", "RESOLVED: ${crisis.title} -> ${option.label}"))
 
-        return state.copy(
+        val baseResolved = state.copy(
             leagueCash = cash,
             peakCash = maxOf(state.peakCash, cash),
             salaryCap = salaryCap,
@@ -1131,5 +1097,6 @@ object SimEngine {
             firedReason = firedReason,
             newsTicker = news.take(40)
         )
+        return CbaBargainingEngine.applyBatchAResolution(baseResolved, option, crisis)
     }
 }

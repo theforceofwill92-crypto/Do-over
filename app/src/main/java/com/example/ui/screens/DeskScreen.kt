@@ -51,6 +51,8 @@ fun DeskScreen(
     onOpenBracketTrophy: () -> Unit,
     onOpenMergerModal: () -> Unit,
     onStartOffseasonWizard: () -> Unit,
+    onOpenDebugTester: () -> Unit,
+    onOpenCbaSummit: () -> Unit,
     onGoToOffice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -215,6 +217,21 @@ fun DeskScreen(
                         )
                     }
                 }
+                OutlinedButton(
+                    onClick = onOpenDebugTester,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_debug_tester_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary)
+                ) {
+                    Text(
+                        text = "Debug Event Tester Drawer (10 Crises + CBA Summit)",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
@@ -298,12 +315,12 @@ fun DeskScreen(
                             onClick = onOpenPrDrawer
                         )
                     }
-                    if (league.lockoutState.active) {
+                    if (league.lockoutState.active || league.cbaYearsLeft == 0) {
                         AlertCard(
-                            title = "LOCKOUT ACTIVE — STAGE ${league.lockoutState.stage}",
-                            body = "Games are being canceled. Negotiate a CBA deal in the Front Office before 2 seasons are lost!",
+                            title = if (league.lockoutState.active) "LOCKOUT ACTIVE — STAGE ${league.lockoutState.stage}" else "CBA EXPIRED — SUMMIT REQUIRED",
+                            body = "Tap to open the CBA Bargaining Summit before games/seasons are canceled.",
                             accent = BroadcastRed,
-                            onClick = onGoToOffice
+                            onClick = onOpenCbaSummit
                         )
                     }
                     if (league.rivalLeague.isActive) {

@@ -38,6 +38,7 @@ fun FrontOfficeScreen(
     onSetWorldChampionshipFormat: (String) -> Unit,
     onToggleExpansionLotteryBan: () -> Unit,
     onExtendCba: () -> Unit,
+    onOpenCbaSummit: () -> Unit,
     onExpandLeague: (String) -> Unit,
     onOpenDualMarketModal: () -> Unit,
     onOpenMultiExpansionModal: () -> Unit,
@@ -160,6 +161,16 @@ fun FrontOfficeScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg)
                         ) {
                             Text("Negotiate +3 Yr CBA Extension (-$8M)", style = MaterialTheme.typography.titleMedium)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenCbaSummit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_cba_summit_button"),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastSky)
+                        ) {
+                            Text("Open 4-Clause CBA Bargaining Summit", style = MaterialTheme.typography.titleMedium)
                         }
                         if (league.rivalLeague.isActive) {
                             OutlinedButton(

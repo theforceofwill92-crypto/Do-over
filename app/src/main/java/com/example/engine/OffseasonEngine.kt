@@ -368,6 +368,7 @@ object OffseasonEngine {
         } else {
             LockoutState(active = false, stage = 0, consecutiveCanceledSeasons = nextConsec)
         }
+        val nextCbaSummit = if (nextCbaYears == 0) state.cbaSummit.copy(active = true) else state.cbaSummit.copy(active = false)
 
         val compressedNotable = (
             state.schedule.filter { g ->
@@ -394,6 +395,7 @@ object OffseasonEngine {
             seasonsCompleted = state.seasonsCompleted + 1,
             cbaYearsLeft = nextCbaYears,
             lockoutState = nextLockout,
+            cbaSummit = nextCbaSummit,
             broadcastDeals = nextDeals,
             teams = resetTeams,
             players = nextPlayers,

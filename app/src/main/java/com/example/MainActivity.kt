@@ -156,6 +156,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onOpenBracketTrophy = { viewModel.openBracketTrophy(true) },
                     onOpenMergerModal = { viewModel.openMergerModal(true) },
                     onStartOffseasonWizard = viewModel::startOffseasonWizard,
+                    onOpenDebugTester = { viewModel.openDebugEventTester(true) },
+                    onOpenCbaSummit = { viewModel.openCbaSummit(true) },
                     onGoToOffice = { viewModel.selectTab(CommishTab.OFFICE) }
                 )
                 CommishTab.STANDINGS -> StandingsScreen(
@@ -183,6 +185,7 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onSetWorldChampionshipFormat = viewModel::setWorldChampionshipFormat,
                     onToggleExpansionLotteryBan = viewModel::toggleExpansionLotteryBan,
                     onExtendCba = viewModel::negotiateEarlyCbaExtension,
+                    onOpenCbaSummit = { viewModel.openCbaSummit(true) },
                     onExpandLeague = viewModel::expandLeague,
                     onOpenDualMarketModal = { viewModel.openDualMarketModal(true) },
                     onOpenMultiExpansionModal = { viewModel.openMultiExpansionModal(true) },
@@ -202,9 +205,37 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onArchiveAndStartNew = { viewModel.archiveCurrentAndReset(isRetirement = false) }
             )
         }
+        uiState.selectedBoxScoreGame != null -> {
+            BoxScoreModal(
+                game = uiState.selectedBoxScoreGame!!,
+                league = league,
+                onDismiss = { viewModel.openBoxScore(null) }
+            )
+        }
+        uiState.showDebugEventTester -> {
+            DebugEventTesterModal(
+                onTriggerCbaSummit = { viewModel.openCbaSummit(true) },
+                onTriggerBatchACrisis = viewModel::triggerDebugBatchACrisis,
+                onDismiss = { viewModel.openDebugEventTester(false) }
+            )
+        }
+        league.cbaSummit.active -> {
+            CbaBargainingModal(
+                league = league,
+                onSelectClause = viewModel::updateCbaClause,
+                onRatify = viewModel::ratifyCbaSummit,
+                onEscalateLockout = viewModel::escalateCbaLockout,
+                onDismiss = { viewModel.openCbaSummit(false) }
+            )
+        }
         league.activeCrisis != null -> {
+            val flaggedGame = league.activeCrisis.affectedGameId?.let { gid ->
+                league.schedule.find { it.id == gid } ?: league.notableArchiveGames.find { it.id == gid }
+            }
             CrisisModal(
                 crisis = league.activeCrisis,
+                flaggedGame = flaggedGame,
+                onInspectBoxScore = viewModel::openBoxScore,
                 onSelectOption = viewModel::resolveCrisis
             )
         }

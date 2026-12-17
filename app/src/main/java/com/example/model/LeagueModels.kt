@@ -71,7 +71,13 @@ data class LeagueState(
     val tradeProposals: List<TradeProposal> = emptyList(),
     val tradeRumors: List<TradeRumor> = emptyList(),
     val completedTradesCount: Int = 0,
-    val offseasonWizard: OffseasonWizardState = OffseasonWizardState()
+    val offseasonWizard: OffseasonWizardState = OffseasonWizardState(),
+    val cbaSummit: CbaSummitState = CbaSummitState(),
+    val propBetsBanned: Boolean = false,
+    val merchBoostActive: Boolean = false,
+    val concessionsPenaltyActive: Boolean = false,
+    val supermajorityRelocationRequired: Boolean = false,
+    val blacklistHostCities: List<String> = emptyList()
 )
 
 data class ExpansionDraftConfig(
@@ -312,7 +318,8 @@ data class BoxScore(
     val homeConferenceRulesApplied: List<String> = emptyList(),
     val playerStats: List<BoxScorePlayerStat> = emptyList(),
     val penaltySummary: String? = null,
-    val shootoutWinnerId: String? = null
+    val shootoutWinnerId: String? = null,
+    val scandalAnomalyNote: String? = null
 )
 
 data class ScheduledGame(
@@ -347,12 +354,13 @@ data class CrisisOption(
     val fanDelta: Int = 0,
     val sponsorDelta: Int = 0,
     val tvHypeDelta: Int = 0,
-    val specialEffect: String = "none"
+    val specialEffect: String = "none",
+    val nextAct: Int? = null
 )
 
 data class ActiveCrisis(
     val id: String,
-    val type: String, // "gambling_scandal" | "cba_lockout" | "fan_boycott" | "confidence_vote" | "league_owned_conflict" | "rival_poaching" | "expansion_drama" | "tv_collapse" | "rule_controversy" | "catastrophe_claim"
+    val type: String, // "gambling_scandal" | "cba_lockout" | "fan_boycott" | "confidence_vote" | "league_owned_conflict" | "rival_poaching" | "expansion_drama" | "tv_collapse" | "rule_controversy" | "catastrophe_claim" | Batch A keys
     val stage: Int = 1,
     val title: String,
     val headline: String,
@@ -361,7 +369,10 @@ data class ActiveCrisis(
     val affectedTeamId: String? = null,
     val affectedPlayerId: String? = null,
     val affectedGameId: String? = null,
-    val options: List<CrisisOption> = emptyList()
+    val options: List<CrisisOption> = emptyList(),
+    val eventKey: String = "",
+    val totalActs: Int = 1,
+    val contextData: String = ""
 )
 
 data class NewsItem(

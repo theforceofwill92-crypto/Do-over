@@ -43,6 +43,7 @@ data class CommissionerUiState(
     val showMultiExpansionModal: Boolean = false,
     val showTradeWire: Boolean = false,
     val showBracketTrophy: Boolean = false,
+    val showDebugEventTester: Boolean = false,
     val statusMessage: String? = null
 )
 
@@ -137,6 +138,55 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun openBracketTrophy(show: Boolean) {
         _uiState.update { it.copy(showBracketTrophy = show) }
+    }
+
+    fun openDebugEventTester(show: Boolean) {
+        _uiState.update { it.copy(showDebugEventTester = show) }
+    }
+
+    fun openCbaSummit(show: Boolean = true) {
+        val current = _uiState.value.activeLeague ?: return
+        _uiState.update { it.copy(showDebugEventTester = false) }
+        commitLeague(current.copy(cbaSummit = current.cbaSummit.copy(active = show)))
+    }
+
+    fun updateCbaClause(clauseId: String, optionIndex: Int) {
+        val current = _uiState.value.activeLeague ?: return
+        val summit = current.cbaSummit
+        val updatedSummit = when (clauseId) {
+            "revenueSplit" -> summit.copy(revenueSplitClause = optionIndex)
+            "capStructure" -> summit.copy(capStructureClause = optionIndex)
+            "scheduleBye" -> summit.copy(scheduleByeClause = optionIndex)
+            else -> summit.copy(disciplineClause = optionIndex)
+        }
+        commitLeague(current.copy(cbaSummit = updatedSummit))
+    }
+
+    fun ratifyCbaSummit() {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.CbaBargainingEngine.ratifyCba(current)
+        if (next === current || next.cbaSummit.active) {
+            _uiState.update { it.copy(statusMessage = "Both Owners and Union must reach >= 50% approval to ratify.") }
+            return
+        }
+        commitLeague(next, "New 5-Year CBA ratified!")
+    }
+
+    fun escalateCbaLockout() {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.CbaBargainingEngine.escalateLockout(current)
+        commitLeague(next, "Lockout escalated to Stage ${next.lockoutState.stage}!")
+    }
+
+    fun triggerDebugBatchACrisis(key: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val (prepared, crisis) = com.example.data.CrisisBatchACatalog.triggerBatchACrisis(
+            key = key,
+            act = 1,
+            state = current
+        )
+        _uiState.update { it.copy(showDebugEventTester = false) }
+        commitLeague(prepared.copy(activeCrisis = crisis), "Triggered $key (Act 1 of ${crisis.totalActs})")
     }
 
     fun toggleSingleTableStandings() {

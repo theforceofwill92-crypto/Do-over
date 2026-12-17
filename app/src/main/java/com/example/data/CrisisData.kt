@@ -98,63 +98,7 @@ object CrisisData {
             )
         }
 
-        // 3. Gambling Scandal (3x frequency multiplier when betting sponsor is active!)
-        val bettingMult = if (state.leagueSponsors.betting != null) 3 else 1
-        val defenseFactor = if (state.archetype == "traditionalist") 0.5 else 1.0
-        val gamblingChance = 0.045 * bettingMult * defenseFactor
-        if (rng.nextDouble() < gamblingChance) {
-            val suspect = state.players.filter { !it.bannedForLife }.randomOrNull(rng)
-            val flaggedGame = state.schedule.filter { it.played }.lastOrNull()
-            if (suspect != null) {
-                val team = state.teams.find { it.id == suspect.teamId }
-                return ActiveCrisis(
-                    id = "crisis_gamble_${state.year}_${state.week}",
-                    type = "gambling_scandal",
-                    stage = 1,
-                    title = "INTEGRITY ALERT: GAMBLING RING",
-                    headline = "${suspect.name} (${team?.abbreviation ?: "PRO"}) linked to suspicious prop bets!",
-                    description = if (state.leagueSponsors.betting != null) {
-                        "Your active sportsbook partnership (${state.leagueSponsors.betting.brandName}) flagged irregular wagering spikes on ${suspect.name}. Congress and media demand answers."
-                    } else {
-                        "Independent integrity monitors flagged abnormal betting patterns around ${suspect.name}."
-                    },
-                    severity = "CRITICAL",
-                    affectedPlayerId = suspect.id,
-                    affectedTeamId = suspect.teamId,
-                    affectedGameId = flaggedGame?.id,
-                    options = listOf(
-                        CrisisOption(
-                            id = "lifetime_ban",
-                            label = "Issue Lifetime Ban & Flag Game",
-                            subtitle = "Zero tolerance. Protects Sponsor Trust, angers the Union.",
-                            sponsorDelta = 10,
-                            fanDelta = 6,
-                            unionDelta = -12,
-                            tvHypeDelta = 4,
-                            specialEffect = "ban_player_for_life"
-                        ),
-                        CrisisOption(
-                            id = "quiet_suspension",
-                            label = "8-Week Quiet Suspension & Rehab",
-                            subtitle = "Keeps Union calm, hurts Sponsor Trust & Fan integrity.",
-                            unionDelta = 4,
-                            sponsorDelta = -10,
-                            fanDelta = -8,
-                            specialEffect = "suspend_player"
-                        ),
-                        CrisisOption(
-                            id = "drop_betting_partner",
-                            label = "Ban Player + Cancel Sportsbook Deal",
-                            subtitle = "Maximum integrity reset, loses annual betting revenue.",
-                            sponsorDelta = 16,
-                            fanDelta = 12,
-                            unionDelta = -8,
-                            specialEffect = "ban_and_drop_betting"
-                        )
-                    )
-                )
-            }
-        }
+        // 3. Gambling Scandal is evaluated via CrisisBatchACatalog.evaluateWeeklyBatchACrisis (3x odds with betting sponsor, -75% if propBetsBanned)
 
         // 4. League-Owned Franchise Conflict
         val ownedTeam = state.teams.firstOrNull { it.isLeagueOwned && it.conflictMeter >= 55 && !it.blindTrustActive }

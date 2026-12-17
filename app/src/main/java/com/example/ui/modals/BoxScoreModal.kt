@@ -132,6 +132,23 @@ fun BoxScoreModal(
                 }
             }
 
+            if (!box.scandalAnomalyNote.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(BroadcastRed.copy(alpha = 0.14f))
+                        .border(1.dp, BroadcastRed, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = box.scandalAnomalyNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = BroadcastRed
+                    )
+                }
+            }
+
             // Period Splits Table
             if (box.periodSplits.isNotEmpty()) {
                 Column(
