@@ -24,11 +24,13 @@ import com.example.ui.theme.*
 fun PlayerDetailModal(
     player: Player,
     league: LeagueState,
+    onInterveneFlightRisk: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val team = league.teams.find { it.id == player.teamId }
     val sportMeta = SportsConfig.sports[league.sport] ?: SportsConfig.sports.getValue("football")
+    val isPoached = player.id in league.rivalLeague.poachedPlayers
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -55,15 +57,15 @@ fun PlayerDetailModal(
                     }
                     Column {
                         Text(
-                            text = "${team?.city ?: ""} ${team?.name ?: "Free Agent"} • ${player.position}",
+                            text = if (isPoached) "DEFECTED TO ${league.rivalLeague.name.uppercase()} • ${player.position}" else "${team?.city ?: ""} ${team?.name ?: "Free Agent"} • ${player.position}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = BroadcastAmber
+                            color = if (isPoached) BroadcastRed else BroadcastAmber
                         )
                         Text(player.name, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close Player Card", tint = TextSecondary)
+                    Icon(Icons.Filled.Close, contentDescription = "Close Player Career Card", tint = TextSecondary)
                 }
             }
 
@@ -89,8 +91,13 @@ fun PlayerDetailModal(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Archetype: ${player.archetype} ${if (player.isGenerational) "(Generational)" else ""}", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
-                Text("Drafted: ${player.draftYear} (Pick #${player.draftPick})", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                val ageStage = when {
+                    player.age <= 23 -> "Growth Phase (19–23)"
+                    player.age <= 29 -> "Prime Peak (24–29)"
+                    else -> "Veteran Decline (30+)"
+                }
+                Text("Archetype: ${player.archetype} ${if (player.isGenerational) "• WONDERKID / GENERATIONAL" else ""}", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+                Text("Drafted: ${player.draftYear} (Pick #${player.draftPick}) • $ageStage", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 Text(
                     text = "Current Season: ${player.currentPrimaryStat} ${sportMeta.leaderLabel1} • ${player.currentSecondaryStat} ${sportMeta.leaderLabel2} • ${player.currentTertiaryStat} ${sportMeta.leaderLabel3}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -106,8 +113,35 @@ fun PlayerDetailModal(
                 }
             }
 
+            if (player.flightRiskWeeks > 0 && !isPoached && league.rivalLeague.isActive) {
+                Button(
+                    onClick = { onInterveneFlightRisk(player.id) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BroadcastRed, contentColor = TextPrimary)
+                ) {
+                    Text("FLIGHT RISK ALERT: Intervene Retention (-$8M)")
+                }
+            }
+
+            if (player.milestones.isNotEmpty()) {
+                Text("CAREER MILESTONES", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    player.milestones.forEach { m ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(BroadcastSurfaceElevated)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("★ $m", style = MaterialTheme.typography.bodyMedium, color = BroadcastEmerald)
+                        }
+                    }
+                }
+            }
+
             if (player.seasonLogs.isNotEmpty()) {
-                Text("CAREER LOGS", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+                Text("CAREER SEASON LOGS", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
                 player.seasonLogs.reversed().forEach { log ->
                     Row(
                         modifier = Modifier

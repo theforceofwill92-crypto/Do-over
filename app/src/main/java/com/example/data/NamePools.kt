@@ -98,4 +98,9 @@ object NamePools {
         secondaryColor = template.secondaryColor,
         badgeStyle = template.badgeStyle
     )
+
+    fun findMarketTemplate(city: String): CityTemplate? {
+        return WorldMarkets.findByCity(city)?.toCityTemplate()
+            ?: expansionPool.find { it.city.equals(city.trim(), ignoreCase = true) }
+    }
 }

@@ -50,11 +50,10 @@ data class RuleMeta(
 
 object SportsConfig {
     val coachSchemes: List<String> = listOf(
-        "AirRaid",
-        "TempoBlitz",
-        "GrindItOut",
-        "SmallBall",
-        "Balanced"
+        "Pace & Space",
+        "Grind-It-Out",
+        "Player Developer",
+        "Hardliner"
     )
 
     fun totalRegularWeeks(sportId: String, byeWeeksPerTeam: Int): Int {
@@ -145,6 +144,25 @@ object SportsConfig {
             championshipName = "Ice Crown Cup",
             defaultPlayoffPreset = "expanded_14",
             defaultFinalsFormat = "bestOf7"
+        ),
+        "soccer" to SportMeta(
+            id = "soccer",
+            displayName = "World Soccer",
+            gamesPerTeam = 38,
+            regularSeasonWeeks = 38,
+            playoffWeeks = 3,
+            positions = listOf("GK", "DEF", "MID", "FWD"),
+            statHeaders = listOf("G", "A", "SH", "SV", "YC", "RC", "MIN"),
+            periodHeaders = listOf("1H", "2H"),
+            overtimeLabel = "ET/PK",
+            leaderLabel1 = "G",
+            leaderLabel2 = "A",
+            leaderLabel3 = "SV",
+            baseScore = 1,
+            scoreSpread = 2,
+            championshipName = "Champions Cup",
+            defaultPlayoffPreset = "wildcard",
+            defaultFinalsFormat = "superBowlNeutral"
         )
     )
 
@@ -269,26 +287,80 @@ object SportsConfig {
         )
     )
 
+    data class PrActionMeta(
+        val id: String,
+        val title: String,
+        val description: String,
+        val costMillions: Double,
+        val baseFanGain: Int,
+        val sponsorGain: Int = 0,
+        val unionGain: Int = 0,
+        val tvHypeGain: Int = 0,
+        val bigMarketDelta: Int = 0
+    )
+
+    val prActions: List<PrActionMeta> = listOf(
+        PrActionMeta(
+            id = "apology_tour",
+            title = "Fan Town Hall & Apology Tour",
+            description = "Commissioner meets supporters live across flagship markets.",
+            costMillions = 4.0,
+            baseFanGain = 10,
+            sponsorGain = 3
+        ),
+        PrActionMeta(
+            id = "ticket_subsidy",
+            title = "50% Ticket & Concession Rollback",
+            description = "Subsidizes stadium prices nationwide; big-market owners grumble.",
+            costMillions = 8.0,
+            baseFanGain = 14,
+            bigMarketDelta = -3
+        ),
+        PrActionMeta(
+            id = "youth_clinic",
+            title = "Grassroots Youth & Union Showcase",
+            description = "Players host free clinics with community & civic partners.",
+            costMillions = 3.0,
+            baseFanGain = 7,
+            sponsorGain = 3,
+            unionGain = 4
+        ),
+        PrActionMeta(
+            id = "heritage_night",
+            title = "Throwback Heritage & Legend Night",
+            description = "Honors league legends on free broadcasts to reignite excitement.",
+            costMillions = 5.0,
+            baseFanGain = 9,
+            tvHypeGain = 5
+        ),
+        PrActionMeta(
+            id = "transparency_report",
+            title = "Open Officiating & Integrity Audit",
+            description = "Publishes full officiating grades and compliance telemetry.",
+            costMillions = 2.0,
+            baseFanGain = 6,
+            sponsorGain = 7
+        )
+    )
+
     val broadcastCatalog: List<BroadcastDeal> = listOf(
-        BroadcastDeal("b_flag_1", "flagshipNetwork", "Apex Broadcast Network (ABN)", 28.0, 8, 4, 45),
-        BroadcastDeal("b_flag_2", "flagshipNetwork", "Titan National TV", 38.0, 12, 3, 65),
-        BroadcastDeal("b_cable_1", "cablePackage", "Metro Sports Cable (MSC)", 18.0, 5, 4, 40),
-        BroadcastDeal("b_cable_2", "cablePackage", "Gridiron & Court Network", 26.0, 7, 3, 60),
-        BroadcastDeal("b_stream_1", "streamingExclusive", "StreamMax Prime", 22.0, 6, 3, 50),
-        BroadcastDeal("b_stream_2", "streamingExclusive", "Pulse+ Global Stream", 34.0, 10, 3, 70),
-        BroadcastDeal("b_pac_1", "pacificStreamingSlot", "Pacific Rim Live", 16.0, 5, 3, 45),
-        BroadcastDeal("b_pac_2", "pacificStreamingSlot", "Tokyo-Sydney Sports Pass", 25.0, 9, 3, 65)
+        BroadcastDeal("b_flag_1", "flagshipNetwork", "Apex Broadcast Network (Free OTA)", 28.0, 8, 4, 45, fanDelta = 5),
+        BroadcastDeal("b_flag_2", "flagshipNetwork", "Titan National Over-The-Air", 38.0, 12, 3, 65, fanDelta = 5),
+        BroadcastDeal("b_cable_1", "cablePackage", "Metro Sports Cable (MSC)", 24.0, 5, 4, 40, fanDelta = -2),
+        BroadcastDeal("b_cable_2", "cablePackage", "All-Sports Cable Bundle", 34.0, 7, 3, 60, fanDelta = -2),
+        BroadcastDeal("b_stream_1", "streamingExclusive", "StreamMax Paywall Exclusive", 42.0, 6, 3, 50, fanDelta = -6),
+        BroadcastDeal("b_stream_2", "streamingExclusive", "Pulse+ Global Pay-Per-Stream", 56.0, 10, 3, 70, fanDelta = -6)
     )
 
     val sponsorCatalog: List<SponsorDeal> = listOf(
-        SponsorDeal("s_app_1", "apparel", "Veloce Athletics", 12.0, 40, 1),
-        SponsorDeal("s_app_2", "apparel", "Apex Gear Pro", 19.0, 65, 1),
-        SponsorDeal("s_bev_1", "beverage", "Volt Hydration", 10.0, 40, 1),
-        SponsorDeal("s_bev_2", "beverage", "Summit Draft Co.", 16.0, 60, 1),
-        SponsorDeal("s_tech_1", "tech", "CloudCore Analytics", 14.0, 50, 1),
-        SponsorDeal("s_tech_2", "tech", "Aether AI Telemetry", 22.0, 72, 1),
-        SponsorDeal("s_bet_1", "betting", "OddsKing Sportsbook", 28.0, 45, 3),
-        SponsorDeal("s_bet_2", "betting", "CrownBet Global", 36.0, 60, 3)
+        SponsorDeal("s_app_1", "apparel", "Veloce Athletics", 12.0, 40, 1, "standard", null),
+        SponsorDeal("s_app_2", "apparel", "Apex Gear Pro", 21.0, 65, 1, "high", "pace_clock"),
+        SponsorDeal("s_bev_1", "beverage", "Volt Hydration", 10.0, 40, 1, "standard", null),
+        SponsorDeal("s_bev_2", "beverage", "FizzBlast Zero", 18.0, 60, 1, "high", "overtime_shootout"),
+        SponsorDeal("s_tech_1", "tech", "CloudCore Analytics", 14.0, 50, 1, "standard", null),
+        SponsorDeal("s_tech_2", "tech", "Aether AI Telemetry", 24.0, 70, 1, "high", "automated_officiating"),
+        SponsorDeal("s_bet_1", "betting", "OddsKing Sportsbook", 28.0, 45, 3, "standard", null),
+        SponsorDeal("s_bet_2", "betting", "CrownBet Global", 40.0, 60, 3, "high", "designated_offense")
     )
 
     fun insurancePremiumForTier(tier: String, rateHikeYears: Int): Double {
@@ -297,6 +369,6 @@ object SportsConfig {
             "comprehensive" -> 20.0
             else -> 8.0
         }
-        return if (rateHikeYears > 0 && base > 0) base * 1.5 else base
+        return if (rateHikeYears > 0 && base > 0) base * 1.4 else base
     }
 }

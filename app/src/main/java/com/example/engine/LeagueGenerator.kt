@@ -3,6 +3,7 @@ package com.example.engine
 import com.example.data.CityTemplate
 import com.example.data.NamePools
 import com.example.model.*
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 private data class ArchetypeBonus(
@@ -78,9 +79,15 @@ object LeagueGenerator {
                     "RSN_Traditional"
                 },
                 stadiumStatus = if (idx % 5 == 0) "Aging" else "Modern",
+                stadiumAge = if (idx % 5 == 0) 24 + rng.nextInt(0, 3) else rng.nextInt(4, 21),
+                stadiumCondition = if (idx % 5 == 0) rng.nextInt(44, 62) else rng.nextInt(74, 96),
+                namingRights = com.example.data.SatiricalBrandGenerator.generateNamingRightsCatalog(tpl.city, rng)[if (tpl.marketTier == "big") 1 else 0],
                 headCoach = coach,
                 branding = NamePools.toBranding(tpl),
-                payroll = (eraMeta.salaryCap * (0.75 + rng.nextDouble() * 0.35)).toInt().toDouble()
+                payroll = run {
+                    val basePay = (eraMeta.salaryCap * (0.75 + rng.nextDouble() * 0.35)).toInt().toDouble()
+                    if (tpl.country != "USA") ((basePay * 1.08) * 10.0).roundToInt() / 10.0 else basePay
+                }
             )
         }
 
@@ -173,9 +180,11 @@ object LeagueGenerator {
                 divisions = divisions,
                 leagueRules = emptyList(),
                 conferenceRules = mapOf(conferences[0] to emptyList(), conferences[1] to emptyList()),
+                byeWeeksPerTeam = if (sport == "soccer") 0 else 1,
                 playoffPreset = sportMeta.defaultPlayoffPreset,
                 finalsFormat = sportMeta.defaultFinalsFormat,
-                worldChampionshipFormat = if (eraMeta.isGlobal) "finalFour" else "neutralSuperBowl"
+                worldChampionshipFormat = if (eraMeta.isGlobal) "finalFour" else "neutralSuperBowl",
+                singleTableStandings = (sport == "soccer")
             ),
             broadcastDeals = initialBroadcast,
             rivalLeague = if (rivalActive) {
@@ -187,7 +196,9 @@ object LeagueGenerator {
             players = players,
             schedule = emptyList(),
             newsTicker = initNews,
-            recordBook = defaultRecordBook(sportMeta)
+            recordBook = defaultRecordBook(sportMeta),
+            availableSatiricalSponsors = com.example.data.SatiricalBrandGenerator.generateSponsorSlate(rng),
+            openMarketPool = com.example.data.WorldMarkets.refreshOpenMarketPool(teams, rng)
         )
         val aligned = AlignmentEngine.autoRealign(baseState, isGlobalStart = eraMeta.isGlobal)
         val schedule = ScheduleEngine.generateRegularSchedule(
@@ -227,6 +238,14 @@ object LeagueGenerator {
             listOf("Contract", "Role", "Market", "Safety", "Rule_Bias").random(rng)
         } else null
 
+        val estSalary = when {
+            rating >= 92 -> 34.0
+            rating >= 86 -> 24.0
+            rating >= 80 -> 15.0
+            rating >= 74 -> 8.5
+            else -> 4.2
+        }
+
         return Player(
             id = id,
             name = "$firstName $lastName",
@@ -241,7 +260,8 @@ object LeagueGenerator {
             isGenerational = isGenerational,
             archetype = NamePools.playerArchetypes.random(rng),
             draftYear = draftYear,
-            draftPick = draftPick
+            draftPick = draftPick,
+            salaryMillions = estSalary
         )
     }
 
@@ -275,6 +295,7 @@ object LeagueGenerator {
                     "football" -> 425
                     "basketball" -> 54
                     "baseball" -> 5
+                    "soccer" -> 4
                     else -> 4
                 },
                 yearSet = 2018
@@ -288,9 +309,38 @@ object LeagueGenerator {
                     "football" -> 4800
                     "basketball" -> 2100
                     "baseball" -> 195
+                    "soccer" -> 34
                     else -> 58
                 },
                 yearSet = 2021
+            ),
+            "career_1" to RecordEntry(
+                recordKey = "career_1",
+                label = "Career ${sportMeta.leaderLabel1} Leader",
+                holderName = "Dynasty Legend",
+                teamAbbr = "PRO",
+                value = when (sportMeta.id) {
+                    "football" -> 42000
+                    "basketball" -> 18500
+                    "baseball" -> 1950
+                    "soccer" -> 220
+                    else -> 480
+                },
+                yearSet = 2022
+            ),
+            "career_2" to RecordEntry(
+                recordKey = "career_2",
+                label = "Career ${sportMeta.leaderLabel2} Leader",
+                holderName = "Ironman Star",
+                teamAbbr = "PRO",
+                value = when (sportMeta.id) {
+                    "football" -> 310
+                    "basketball" -> 7400
+                    "baseball" -> 360
+                    "soccer" -> 145
+                    else -> 690
+                },
+                yearSet = 2023
             )
         )
     }

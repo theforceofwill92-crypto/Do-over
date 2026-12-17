@@ -186,6 +186,7 @@ object AlignmentEngine {
             }
             val oppConf = oppositeCandidates.firstOrNull() ?: return@forEach
             val oppDiv = divisions.firstOrNull { it.conferenceId == oppConf }?.id ?: group[0].value.divisionId
+            val isSeparateRival = group.any { it.value.stadiumStatus == "Separate_Rival" }
             group.drop(1).forEach { indexed ->
                 val cur = indexed.value
                 val updatedConf = if (cur.conferenceId == firstConf) oppConf else cur.conferenceId
@@ -193,14 +194,14 @@ object AlignmentEngine {
                 mutable[indexed.index] = cur.copy(
                     conferenceId = updatedConf,
                     divisionId = updatedDiv,
-                    sharedStadiumWithTeamId = group[0].value.id,
-                    stadiumStatus = "Shared"
+                    sharedStadiumWithTeamId = if (isSeparateRival) null else group[0].value.id,
+                    stadiumStatus = if (isSeparateRival) "Separate_Rival" else "Shared"
                 )
             }
             val first = mutable[group[0].index]
             mutable[group[0].index] = first.copy(
-                sharedStadiumWithTeamId = group[1].value.id,
-                stadiumStatus = "Shared"
+                sharedStadiumWithTeamId = if (isSeparateRival) null else group[1].value.id,
+                stadiumStatus = if (isSeparateRival) first.stadiumStatus else "Shared"
             )
         }
         return mutable

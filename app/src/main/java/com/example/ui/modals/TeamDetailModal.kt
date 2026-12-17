@@ -11,12 +11,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.SatiricalBrandGenerator
 import com.example.model.LeagueState
+import com.example.model.NamingRightsDeal
 import com.example.model.Player
 import com.example.model.ScheduledGame
 import com.example.model.Team
@@ -30,6 +33,7 @@ fun TeamDetailModal(
     league: LeagueState,
     onPlaceBlindTrust: (String) -> Unit,
     onSellTeam: (String) -> Unit,
+    onSignNamingRights: (String, NamingRightsDeal) -> Unit,
     onOpenRebrand: (Team, Boolean) -> Unit,
     onOpenPlayer: (Player) -> Unit,
     onOpenBoxScore: (ScheduledGame) -> Unit,
@@ -98,7 +102,64 @@ fun TeamDetailModal(
             ) {
                 Text("Record: ${team.wins}-${team.losses} • Championships: ${team.championships}", style = MaterialTheme.typography.titleMedium, color = BroadcastAmber)
                 Text("Head Coach: ${team.headCoach.name} (${team.headCoach.scheme}) • Payroll: $${team.payroll.toInt()}M", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                Text("Local TV: ${team.localTvModel.replace("_", " ")} • Stadium: ${team.stadiumStatus} • Fatigue: ${team.fatigue}%", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text("Local TV: ${team.localTvModel.replace("_", " ")}${if (team.metroPoolSplit) " (Split Metro)" else ""} • Fatigue: ${team.fatigue}%", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text(
+                    text = "Venue: ${team.namingRights?.sponsorName ?: "${team.city} Civic Arena"} • Age: ${team.stadiumAge} yrs • Cond: ${team.stadiumCondition}% (${team.stadiumStatus})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (team.stadiumAge > 25) BroadcastRed else BroadcastSky
+                )
+            }
+
+            val namingOffers = remember(team.id, team.city) {
+                SatiricalBrandGenerator.generateNamingRightsCatalog(team.city)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BroadcastBg)
+                    .border(1.dp, BroadcastBorder, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("STADIUM NAMING RIGHTS (3-TIER)", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                val currentDeal = team.namingRights
+                if (currentDeal != null) {
+                    val riskText = if (currentDeal.bankruptcyScandalRisk > 0.0) " • 20% Bankruptcy Risk" else ""
+                    Text(
+                        text = "Active: Tier ${currentDeal.tier} — ${currentDeal.sponsorName} ($${currentDeal.annualRevenueMillions.toInt()}M/yr$riskText)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (currentDeal.bankruptcyScandalRisk > 0.0) BroadcastAmber else BroadcastEmerald
+                    )
+                }
+                namingOffers.forEach { offer ->
+                    val isCurrentTier = currentDeal?.tier == offer.tier
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isCurrentTier) BroadcastEmeraldContainer.copy(alpha = 0.25f) else BroadcastSurface)
+                            .clickable(enabled = !isCurrentTier) { onSignNamingRights(team.id, offer) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Tier ${offer.tier}: ${offer.sponsorName}", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text(
+                                text = "$${offer.annualRevenueMillions.toInt()}M/yr • ${if (offer.bankruptcyScandalRisk > 0.0) "20% Startup Scandal Risk" else "Safe Corporate"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (offer.bankruptcyScandalRisk > 0.0) BroadcastAmber else TextSecondary
+                            )
+                        }
+                        Text(
+                            text = if (isCurrentTier) "ACTIVE" else "SIGN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isCurrentTier) BroadcastEmerald else BroadcastSky
+                        )
+                    }
+                }
             }
 
             if (team.isLeagueOwned) {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.engine.PostseasonEngine
 import com.example.engine.ScheduleEngine
 import com.example.model.LeagueState
 import com.example.model.ScheduledGame
@@ -26,17 +27,29 @@ fun StandingsScreen(
     onOpenTeamDetail: (Team) -> Unit,
     onOpenBoxScore: (ScheduledGame) -> Unit,
     onOpenScheduleCustomizer: () -> Unit,
+    onToggleSingleTable: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedConf by remember(league.alignment.conferences) { mutableStateOf("ALL") }
+    var selectedConf by remember(league.alignment.conferences, league.alignment.singleTableStandings) {
+        mutableStateOf(if (league.alignment.singleTableStandings) "ALL" else "ALL")
+    }
     var viewMode by remember { mutableStateOf("STANDINGS") } // "STANDINGS" | "SCHEDULE" | "NOTABLE"
     var selectedScheduleWeek by remember(league.week) {
         mutableIntStateOf((league.week - 1).coerceAtLeast(1))
     }
+    val isSoccer = league.sport == "soccer"
 
-    val filteredTeams = remember(league.teams, selectedConf) {
-        val list = if (selectedConf == "ALL") league.teams else league.teams.filter { it.conferenceId == selectedConf }
-        list.sortedByDescending { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
+    val filteredTeams = remember(league.teams, selectedConf, isSoccer, league.alignment.singleTableStandings) {
+        val list = if (selectedConf == "ALL" || league.alignment.singleTableStandings) {
+            league.teams
+        } else {
+            league.teams.filter { it.conferenceId == selectedConf }
+        }
+        if (isSoccer) {
+            list.sortedByDescending { (it.wins * 3 + it.ties) * 1000 + (it.pointsFor - it.pointsAgainst) }
+        } else {
+            list.sortedByDescending { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
+        }
     }
 
     LazyColumn(
@@ -65,53 +78,92 @@ fun StandingsScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         FilterChip(
-                            selected = selectedConf == "ALL",
-                            onClick = { selectedConf = "ALL" },
-                            label = { Text("All League") },
+                            selected = league.alignment.singleTableStandings,
+                            onClick = {
+                                onToggleSingleTable()
+                                selectedConf = "ALL"
+                            },
+                            label = { Text(if (league.alignment.singleTableStandings) "Single Table ✓" else "Single Table") },
                             modifier = Modifier.height(48.dp)
                         )
                     }
-                    items(league.alignment.conferences) { conf ->
-                        FilterChip(
-                            selected = selectedConf == conf,
-                            onClick = { selectedConf = conf },
-                            label = { Text(conf) },
-                            modifier = Modifier.height(48.dp)
-                        )
+                    if (!league.alignment.singleTableStandings) {
+                        item {
+                            FilterChip(
+                                selected = selectedConf == "ALL",
+                                onClick = { selectedConf = "ALL" },
+                                label = { Text("All League") },
+                                modifier = Modifier.height(48.dp)
+                            )
+                        }
+                        items(league.alignment.conferences) { conf ->
+                            FilterChip(
+                                selected = selectedConf == conf,
+                                onClick = { selectedConf = conf },
+                                label = { Text(conf) },
+                                modifier = Modifier.height(48.dp)
+                            )
+                        }
                     }
                 }
             }
 
             item {
-                val cols = listOf(
-                    TableColumn("W", 44.dp),
-                    TableColumn("L", 44.dp),
-                    TableColumn("PCT", 58.dp),
-                    TableColumn("DIFF", 56.dp),
-                    TableColumn("MKT", 56.dp),
-                    TableColumn("FAT", 48.dp),
-                    TableColumn("TV", 88.dp, alignEnd = false)
-                )
+                val cols = if (isSoccer) {
+                    listOf(
+                        TableColumn("W", 40.dp),
+                        TableColumn("D", 40.dp),
+                        TableColumn("L", 40.dp),
+                        TableColumn("PTS", 48.dp),
+                        TableColumn("GD", 52.dp),
+                        TableColumn("MKT", 56.dp),
+                        TableColumn("FAT", 48.dp)
+                    )
+                } else {
+                    listOf(
+                        TableColumn("W", 44.dp),
+                        TableColumn("L", 44.dp),
+                        TableColumn("PCT", 58.dp),
+                        TableColumn("DIFF", 56.dp),
+                        TableColumn("MKT", 56.dp),
+                        TableColumn("FAT", 48.dp),
+                        TableColumn("TV", 88.dp, alignEnd = false)
+                    )
+                }
                 val rows = filteredTeams.mapIndexed { idx, t ->
                     val gp = (t.wins + t.losses + t.ties).coerceAtLeast(1)
                     val pct = t.wins.toDouble() / gp.toDouble()
                     val diff = t.pointsFor - t.pointsAgainst
                     val diffStr = if (diff >= 0) "+$diff" else "$diff"
+                    val cells = if (isSoccer) {
+                        val pts = t.wins * 3 + t.ties
+                        listOf(
+                            t.wins.toString(),
+                            t.ties.toString(),
+                            t.losses.toString(),
+                            pts.toString(),
+                            diffStr,
+                            if (t.country != "USA") "${t.marketTier.uppercase()}★" else t.marketTier.uppercase(),
+                            "${t.fatigue}%"
+                        )
+                    } else {
+                        listOf(
+                            t.wins.toString(),
+                            t.losses.toString(),
+                            String.format(Locale.US, ".%03d", (pct * 1000).toInt()),
+                            diffStr,
+                            if (t.country != "USA") "${t.marketTier.uppercase()}★" else t.marketTier.uppercase(),
+                            "${t.fatigue}%",
+                            t.localTvModel.replace("_", " ")
+                        )
+                    }
                     StickyTableRow(
                         id = t.id,
                         stickyTitle = "${idx + 1}. ${t.city}",
                         stickySubtitle = "${t.abbreviation} • ${t.conferenceId.take(4).uppercase()}",
                         team = t,
                         badgeColor = Color(t.branding.primaryColor),
-                        cells = listOf(
-                            t.wins.toString(),
-                            t.losses.toString(),
-                            String.format(Locale.US, ".%03d", (pct * 1000).toInt()),
-                            diffStr,
-                            t.marketTier.uppercase(),
-                            "${t.fatigue}%",
-                            t.localTvModel.replace("_", " ")
-                        ),
+                        cells = cells,
                         highlight = t.isLeagueOwned
                     )
                 }

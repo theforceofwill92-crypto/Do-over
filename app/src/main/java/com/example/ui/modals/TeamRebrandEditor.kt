@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,17 +23,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.CityTemplate
 import com.example.data.NamePools
+import com.example.data.WorldMarket
+import com.example.data.WorldMarkets
 import com.example.model.Team
 import com.example.model.TeamBranding
+import com.example.ui.components.COLOR_PALETTE_70
 import com.example.ui.components.TeamLogo
 import com.example.ui.components.extractTeamMonogram
 import com.example.ui.theme.*
-
-private val brandColorPalette = listOf(
-    0xFF1D4ED8L, 0xFFDC2626L, 0xFF047857L, 0xFF7C3AEDL,
-    0xFFEA580CL, 0xFF0284C7L, 0xFF0F172AL, 0xFFF59E0BL,
-    0xFFE11D48L, 0xFF0D9488L, 0xFFCA8A04L, 0xFFF8FAFC
-)
 
 private val badgeStyles = listOf(
     "shield" to "Shield",
@@ -45,6 +44,7 @@ private val badgeStyles = listOf(
 fun TeamRebrandEditor(
     team: Team,
     isRelocation: Boolean = false,
+    openMarkets: List<String> = emptyList(),
     onSave: (
         teamId: String,
         newCity: String,
@@ -61,9 +61,15 @@ fun TeamRebrandEditor(
     var secondaryColor by remember(team.id) { mutableLongStateOf(team.branding.secondaryColor) }
     var badgeStyle by remember(team.id) { mutableStateOf(team.branding.badgeStyle) }
     var selectedRelocation by remember(team.id) { mutableStateOf<CityTemplate?>(null) }
+    var marketFilter by remember { mutableStateOf("OPEN10") }
 
     val previewBranding = TeamBranding(primaryColor, secondaryColor, badgeStyle)
     val monogram = extractTeamMonogram(nameInput)
+    val primaryLabel = COLOR_PALETTE_70.find { it.hex == primaryColor }?.name ?: "Custom"
+    val secondaryLabel = COLOR_PALETTE_70.find { it.hex == secondaryColor }?.name ?: "Custom"
+    val openWorldMarkets = remember(openMarkets) {
+        openMarkets.mapNotNull { WorldMarkets.findByCity(it) }.ifEmpty { WorldMarkets.all132.take(10) }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -85,7 +91,7 @@ fun TeamRebrandEditor(
             ) {
                 Column {
                     Text(
-                        text = if (isRelocation) "FRANCHISE RELOCATION & REBRAND" else "TEAM REBRAND EDITOR",
+                        text = if (isRelocation) "FRANCHISE RELOCATION & REBRAND" else "TEAM REBRAND EDITOR (70 COLORS)",
                         style = MaterialTheme.typography.labelMedium,
                         color = BroadcastAmber
                     )
@@ -117,10 +123,10 @@ fun TeamRebrandEditor(
                     size = 72.dp
                 )
                 Column {
-                    Text("LIVE BADGE PREVIEW", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
-                    Text("Monogram: $monogram", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text("LIVE VECTOR BADGE PREVIEW", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+                    Text("Monogram: $monogram • ${badgeStyle.replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Text(
-                        text = "Style: ${badgeStyle.replaceFirstChar { it.uppercase() }} • +5 Local Fan Sentiment",
+                        text = "$primaryLabel + $secondaryLabel • +5 Fan Sentiment",
                         style = MaterialTheme.typography.bodyMedium,
                         color = BroadcastEmerald
                     )
@@ -128,16 +134,40 @@ fun TeamRebrandEditor(
             }
 
             if (isRelocation) {
-                Text("DESTINATION MARKET", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                Text("DESTINATION MARKET (132 GLOBAL CITIES)", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    NamePools.expansionPool.forEach { tpl ->
-                        val selected = selectedRelocation?.city == tpl.city && selectedRelocation?.abbr == tpl.abbr
+                    listOf(
+                        "OPEN10" to "Open 10",
+                        "NorthAmerica" to "North America",
+                        "Europe" to "Europe",
+                        "SouthAmerica" to "South America",
+                        "AsiaOceania" to "Asia/Oceania"
+                    ).forEach { (id, label) ->
+                        FilterChip(
+                            selected = marketFilter == id,
+                            onClick = { marketFilter = id },
+                            label = { Text(label) },
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                }
+                val marketsToShow = remember(marketFilter, openWorldMarkets) {
+                    if (marketFilter == "OPEN10") {
+                        openWorldMarkets
+                    } else {
+                        WorldMarkets.all132.filter { it.continentBloc == marketFilter }
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(marketsToShow, key = { "${it.city}_${it.country}" }) { wm ->
+                        val selected = selectedRelocation?.city == wm.city
                         FilterChip(
                             selected = selected,
                             onClick = {
+                                val tpl = wm.toCityTemplate()
                                 selectedRelocation = tpl
                                 cityInput = tpl.city
                                 nameInput = tpl.nickname
@@ -145,7 +175,7 @@ fun TeamRebrandEditor(
                                 secondaryColor = tpl.secondaryColor
                                 badgeStyle = tpl.badgeStyle
                             },
-                            label = { Text("${tpl.city} (${tpl.continentBloc})") },
+                            label = { Text("${wm.city}, ${wm.country} (T${wm.marketTier})") },
                             modifier = Modifier.height(48.dp)
                         )
                     }
@@ -183,14 +213,14 @@ fun TeamRebrandEditor(
                 }
             }
 
-            Text("PRIMARY COLOR", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-            ColorSwatchRow(
+            Text("PRIMARY COLOR (${COLOR_PALETTE_70.size} SWATCHES • $primaryLabel)", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+            Palette70SwatchRow(
                 selectedColor = primaryColor,
                 onSelect = { primaryColor = it }
             )
 
-            Text("SECONDARY TRIM COLOR", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-            ColorSwatchRow(
+            Text("SECONDARY TRIM COLOR ($secondaryLabel)", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+            Palette70SwatchRow(
                 selectedColor = secondaryColor,
                 onSelect = { secondaryColor = it }
             )
@@ -223,30 +253,29 @@ fun TeamRebrandEditor(
 }
 
 @Composable
-private fun ColorSwatchRow(
+fun Palette70SwatchRow(
     selectedColor: Long,
-    onSelect: (Long) -> Unit
+    onSelect: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        brandColorPalette.forEach { hex ->
-            val selected = selectedColor == hex
+        items(COLOR_PALETTE_70, key = { "${it.name}_${it.hex}" }) { swatch ->
+            val selected = selectedColor == swatch.hex
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(40.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
-                    .background(Color(hex))
+                    .background(Color(swatch.hex))
                     .border(
                         width = if (selected) 3.dp else 1.dp,
                         color = if (selected) BroadcastAmber else BroadcastBorder,
                         shape = CircleShape
                     )
-                    .clickable { onSelect(hex) }
+                    .clickable { onSelect(swatch.hex) }
             )
         }
     }

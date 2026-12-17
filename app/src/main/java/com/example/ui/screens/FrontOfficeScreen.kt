@@ -28,14 +28,20 @@ fun FrontOfficeScreen(
     league: LeagueState,
     onSignBroadcast: (BroadcastDeal) -> Unit,
     onSignSponsor: (SponsorDeal) -> Unit,
+    onRefreshSatiricalSponsors: () -> Unit,
     onSetInsurance: (String) -> Unit,
+    onSetRevenueSharing: (Int) -> Unit,
     onToggleLeagueRule: (String) -> Unit,
     onToggleConferenceRule: (String, String) -> Unit,
     onSetPlayoffPreset: (String) -> Unit,
+    onSetFinalsFormat: (String) -> Unit,
     onSetWorldChampionshipFormat: (String) -> Unit,
     onToggleExpansionLotteryBan: () -> Unit,
     onExtendCba: () -> Unit,
     onExpandLeague: (String) -> Unit,
+    onOpenDualMarketModal: () -> Unit,
+    onOpenMultiExpansionModal: () -> Unit,
+    onOpenMergerModal: () -> Unit,
     onRunAutoRealign: () -> Unit,
     onRetireDynasty: () -> Unit,
     modifier: Modifier = Modifier
@@ -65,7 +71,7 @@ fun FrontOfficeScreen(
         when (section) {
             "MEDIA" -> {
                 item {
-                    Text("BROADCAST PARTNERSHIPS (TV Hype: ${league.tvHype}%)", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                    Text("3-PACKAGE BROADCASTS (TV Hype: ${league.tvHype}%)", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
                 }
                 items(SportsConfig.broadcastCatalog, key = { it.id }) { deal ->
                     val currentForSlot = when (deal.slot) {
@@ -76,10 +82,11 @@ fun FrontOfficeScreen(
                     }
                     val isActive = currentForSlot?.id == deal.id
                     val meetsReq = league.tvHype >= deal.marketRequirement
+                    val fanTag = if (deal.fanDelta >= 0) "+${deal.fanDelta}% Fans" else "${deal.fanDelta}% Fans"
 
                     DealCard(
                         title = "${deal.partnerName} (${deal.slot.replace("Network", "").replace("Package", "")})",
-                        subtitle = "$${deal.annualValueMillions.toInt()}M/yr • ${deal.yearsRemaining} yrs • +${deal.hypeBonus}% Hype • Req ${deal.marketRequirement}% Hype",
+                        subtitle = "$${deal.annualValueMillions.toInt()}M/yr • ${deal.yearsRemaining} yrs • +${deal.hypeBonus}% Hype • $fanTag • Req ${deal.marketRequirement}%",
                         isActive = isActive,
                         enabled = meetsReq && !isActive,
                         actionLabel = if (isActive) "ACTIVE" else if (meetsReq) "SIGN" else "LOCKED",
@@ -89,9 +96,19 @@ fun FrontOfficeScreen(
 
                 item {
                     Spacer(Modifier.height(4.dp))
-                    Text("LEAGUE SPONSORS (Sponsor Trust: ${league.sponsorTrust}%)", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("4-SLOT SATIRICAL SPONSORS (Trust: ${league.sponsorTrust}%)", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+                        TextButton(onClick = onRefreshSatiricalSponsors, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                            Text("Roll Bids", color = BroadcastAmber)
+                        }
+                    }
                 }
-                items(SportsConfig.sponsorCatalog, key = { it.id }) { sp ->
+                val sponsorOffers = league.availableSatiricalSponsors.ifEmpty { SportsConfig.sponsorCatalog }
+                items(sponsorOffers, key = { it.id }) { sp ->
                     val activeDeal = when (sp.category) {
                         "apparel" -> league.leagueSponsors.apparel
                         "beverage" -> league.leagueSponsors.beverage
@@ -101,9 +118,14 @@ fun FrontOfficeScreen(
                     val isActive = activeDeal?.id == sp.id
                     val meetsReq = league.sponsorTrust >= sp.minSponsorTrust
                     val riskNote = if (sp.scandalMultiplier > 1) " • 3x SCANDAL RISK" else ""
+                    val demandNote = sp.ruleDemandId?.let { rid ->
+                        val rName = SportsConfig.availableRules.find { it.id == rid }?.name ?: rid
+                        " • Demands: $rName"
+                    } ?: ""
+                    val slashNote = if (isActive && activeDeal?.slashedByDemandFailure == true) " • 50% SLASHED" else ""
                     DealCard(
                         title = "${sp.brandName} (${sp.category.uppercase()})",
-                        subtitle = "$${sp.annualValueMillions.toInt()}M/yr • Req ${sp.minSponsorTrust}% Trust$riskNote",
+                        subtitle = "$${sp.annualValueMillions.toInt()}M/yr • Req ${sp.minSponsorTrust}%$riskNote$demandNote$slashNote",
                         isActive = isActive,
                         enabled = meetsReq && !isActive,
                         actionLabel = if (isActive) "ACTIVE" else if (meetsReq) "SIGN" else "LOCKED",
@@ -139,27 +161,69 @@ fun FrontOfficeScreen(
                         ) {
                             Text("Negotiate +3 Yr CBA Extension (-$8M)", style = MaterialTheme.typography.titleMedium)
                         }
+                        if (league.rivalLeague.isActive) {
+                            OutlinedButton(
+                                onClick = onOpenMergerModal,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("open_merger_modal_button"),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastAmber)
+                            ) {
+                                Text("Propose Rival Merger (${league.rivalLeague.name})", style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
                     }
                 }
 
                 item {
-                    Text("LEAGUE INSURANCE COVERAGE", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+                    Text("LEAGUE INSURANCE COVERAGE (AUTO-REIMBURSES CLAIMS)", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
                 }
                 items(listOf("none" to "Uninsured ($0M/yr)", "standard" to "Standard ($8M/yr)", "comprehensive" to "Comprehensive ($20M/yr)")) { (tier, label) ->
                     val selected = league.leagueInsurance.tier == tier
                     val effectiveCost = SportsConfig.insurancePremiumForTier(tier, league.leagueInsurance.rateHikeYears)
+                    val covDesc = when (tier) {
+                        "none" -> "0% reimbursement; no premium deducted."
+                        "standard" -> "Reimburses 50% of covered claims (+40% 3-yr hike on claim)."
+                        else -> "Reimburses 85% of covered claims (+40% 3-yr hike on claim)."
+                    }
                     DealCard(
                         title = label,
                         subtitle = if (league.leagueInsurance.rateHikeYears > 0 && tier != "none") {
-                            "Rate-Hike Active (${league.leagueInsurance.rateHikeYears} yrs): $${effectiveCost.toInt()}M/yr"
+                            "3-Yr +40% Rate Hike (${league.leagueInsurance.rateHikeYears} yrs left): $${effectiveCost.toInt()}M/yr"
                         } else {
-                            "Protects treasury against catastrophic season disruptions."
+                            covDesc
                         },
                         isActive = selected,
                         enabled = !selected,
                         actionLabel = if (selected) "SELECTED" else "SELECT",
                         onClick = { onSetInsurance(tier) }
                     )
+                }
+
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BroadcastSurface)
+                            .border(1.dp, BroadcastBorder, RoundedCornerShape(12.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("REVENUE SHARING POOL (${league.revenueSharingRate}%)", style = MaterialTheme.typography.titleMedium, color = BroadcastEmerald)
+                        Text("Redistributes national & metro TV pools to stabilize Small Market clubs.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(10, 20, 35, 50).forEach { pct ->
+                                FilterChip(
+                                    selected = league.revenueSharingRate == pct,
+                                    onClick = { onSetRevenueSharing(pct) },
+                                    label = { Text("$pct%") },
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 item {
@@ -179,11 +243,18 @@ fun FrontOfficeScreen(
 
             "RULES" -> {
                 item {
-                    Text("PLAYOFF & CHAMPIONSHIP FORMAT", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                    Text("PLAYOFF BRACKET PRESET", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("pennant_only" to "Pennant", "wildcard" to "Wildcard", "expanded_14" to "Expanded").forEach { (id, label) ->
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "pennant_only" to "Division Winners",
+                            "wildcard" to "Standard Wild Card",
+                            "expanded_14" to "Expanded 14-Team"
+                        ).forEach { (id, label) ->
                             FilterChip(
                                 selected = league.alignment.playoffPreset == id,
                                 onClick = { onSetPlayoffPreset(id) },
@@ -194,8 +265,39 @@ fun FrontOfficeScreen(
                     }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("neutralSuperBowl" to "Neutral Final", "split232" to "2-3-2 Series", "finalFour" to "Final Four").forEach { (id, label) ->
+                    Text("CHAMPIONSHIP FINALS MODE", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+                }
+                item {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "superBowlNeutral" to "Neutral Super Bowl (2-Wk Bye)",
+                            "bestOf7" to "Best-of-7 (2-2-1-1-1)"
+                        ).forEach { (id, label) ->
+                            FilterChip(
+                                selected = league.alignment.finalsFormat == id,
+                                onClick = { onSetFinalsFormat(id) },
+                                label = { Text(label) },
+                                modifier = Modifier.height(48.dp)
+                            )
+                        }
+                    }
+                }
+                item {
+                    Text("WORLD CHAMPIONSHIP BRACKET", style = MaterialTheme.typography.labelMedium, color = BroadcastEmerald)
+                }
+                item {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "neutralSuperBowl" to "World Super Bowl",
+                            "split232" to "2-3-2 Best-of-7",
+                            "finalFour" to "Host-City Final Four"
+                        ).forEach { (id, label) ->
                             FilterChip(
                                 selected = league.alignment.worldChampionshipFormat == id,
                                 onClick = { onSetWorldChampionshipFormat(id) },
@@ -332,6 +434,45 @@ fun FrontOfficeScreen(
                             Text("Prevents brand-new teams from claiming #1 overall.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         }
                         Switch(checked = league.alignment.expansionLotteryBan, onCheckedChange = { onToggleExpansionLotteryBan() })
+                    }
+                }
+                item {
+                    val agingCount = league.teams.count { it.stadiumAge > 25 }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BroadcastSurface)
+                            .border(1.dp, BroadcastBorder, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("DUAL-MARKET FRANCHISES & STADIUMS", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                        Text(
+                            text = "Aging Venues (>25 yrs): $agingCount • Shared Co-Tenant Clubs: ${league.teams.count { it.sharedStadiumWithTeamId != null }}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (agingCount > 0) BroadcastAmber else TextSecondary
+                        )
+                        OutlinedButton(
+                            onClick = onOpenDualMarketModal,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_dual_market_button"),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastEmerald)
+                        ) {
+                            Text("Add 2nd Franchise to Big Market (Dual Market)")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenMultiExpansionModal,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_multi_expansion_button"),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastSky)
+                        ) {
+                            Text("Simultaneous Multi-Team Expansion Draft (Protect ${league.expansionDraftConfig.protectionLimit})")
+                        }
                     }
                 }
                 item {

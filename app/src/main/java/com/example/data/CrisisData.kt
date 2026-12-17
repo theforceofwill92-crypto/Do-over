@@ -13,6 +13,15 @@ object CrisisData {
         // Single Active Modal Guard
         if (state.activeCrisis != null) return null
 
+        // Check Economy, Media, Flex, Stadium & Insurance crises first
+        EconomyCrisisBuilders.evaluateEconomyAndMediaCrisis(state, rng)?.let { return it }
+
+        // Check Talent, All-Star, Coaching & Rival Flight-Risk crises
+        TalentRivalCrisisBuilders.evaluateTalentAndRivalCrises(state, rng)?.let { return it }
+
+        // Check Cross-Border non-US Currency Exchange Squeeze & Border Visa/Customs Delay events
+        InternationalCrisisBuilders.evaluateSeasonalInternationalCrisis(state, rng)?.let { return it }
+
         // 1. Confidence Vote if Fan Sentiment < 10
         if (state.fanSentiment < 10) {
             return ActiveCrisis(

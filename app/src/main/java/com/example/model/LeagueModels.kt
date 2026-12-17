@@ -51,7 +51,33 @@ data class LeagueState(
     val hallOfFame: List<HallOfFameEntry> = emptyList(),
     val recordBook: Map<String, RecordEntry> = emptyMap(),
     val championsHistory: List<ChampionRecord> = emptyList(),
-    val notableArchiveGames: List<ScheduledGame> = emptyList()
+    val notableArchiveGames: List<ScheduledGame> = emptyList(),
+    val revenueSharingRate: Int = 20, // 10, 20, 35, 50 %
+    val prActionUsageThisSeason: Map<String, Int> = emptyMap(),
+    val pendingRuleVotes: List<PendingRuleVote> = emptyList(),
+    val availableSatiricalSponsors: List<SponsorDeal> = emptyList(),
+    val allStarFormat: String = "east_west",
+    val lastAllStarYear: Int = 0,
+    val periodicRuleUnificationActive: Boolean = false,
+    val lastMergerOutcome: String? = null,
+    val expansionDraftConfig: ExpansionDraftConfig = ExpansionDraftConfig(),
+    val finalsHostCity: String? = null,
+    val finalsSeriesSummary: String? = null,
+    val globalBroadcastTimezone: String = "atlantic_balanced",
+    val lastFinalsAuctionYear: Int = 0,
+    val lastGlobalTimezoneYear: Int = 0,
+    val openMarketPool: List<String> = emptyList(),
+    val championshipRings: List<ChampionshipRing> = emptyList(),
+    val tradeProposals: List<TradeProposal> = emptyList(),
+    val tradeRumors: List<TradeRumor> = emptyList(),
+    val completedTradesCount: Int = 0,
+    val offseasonWizard: OffseasonWizardState = OffseasonWizardState()
+)
+
+data class ExpansionDraftConfig(
+    val protectionLimit: Int = 4,
+    val maxLossesPerTeam: Int = 2,
+    val expansionLotteryBan: Boolean = true
 )
 
 data class LeagueInsurance(
@@ -93,7 +119,8 @@ data class LeagueAlignment(
     val expansionLotteryBan: Boolean = true,
     val promisedExpansionCity: String? = null,
     val travelWarning: String? = null,
-    val lockedMatchups: List<LockedMatchupSpec> = emptyList()
+    val lockedMatchups: List<LockedMatchupSpec> = emptyList(),
+    val singleTableStandings: Boolean = false
 )
 
 data class BroadcastDeal(
@@ -103,7 +130,8 @@ data class BroadcastDeal(
     val annualValueMillions: Double,
     val hypeBonus: Int,
     val yearsRemaining: Int,
-    val marketRequirement: Int = 50
+    val marketRequirement: Int = 50,
+    val fanDelta: Int = 0
 )
 
 data class BroadcastDeals(
@@ -119,7 +147,27 @@ data class SponsorDeal(
     val brandName: String,
     val annualValueMillions: Double,
     val minSponsorTrust: Int,
-    val scandalMultiplier: Int = 1
+    val scandalMultiplier: Int = 1,
+    val tier: String = "standard", // "value" | "standard" | "high"
+    val ruleDemandId: String? = null,
+    val slashedByDemandFailure: Boolean = false
+)
+
+data class PendingRuleVote(
+    val ruleId: String,
+    val sponsorId: String,
+    val sponsorBrandName: String,
+    val category: String,
+    val annualValueMillions: Double
+)
+
+data class NamingRightsDeal(
+    val id: String,
+    val tier: Int, // 1 = Civic ($2M), 2 = Enterprise ($5M), 3 = Startup ($11M, 20% bankruptcy risk)
+    val sponsorName: String,
+    val annualRevenueMillions: Double,
+    val yearsRemaining: Int,
+    val bankruptcyScandalRisk: Double = 0.0
 )
 
 data class LeagueSponsors(
@@ -139,7 +187,7 @@ data class RivalLeague(
 
 data class HeadCoach(
     val name: String = "",
-    val scheme: String = "Balanced" // "AirRaid" | "TempoBlitz" | "GrindItOut" | "SmallBall" | "Balanced"
+    val scheme: String = "Pace & Space" // "Pace & Space" | "Grind-It-Out" | "Player Developer" | "Hardliner"
 )
 
 data class TeamBranding(
@@ -171,8 +219,12 @@ data class Team(
     val weeksHeld: Int = 0,
     val blindTrustActive: Boolean = false,
     val sharedStadiumWithTeamId: String? = null,
-    val localTvModel: String = "RSN_Traditional", // "RSN_Traditional" | "Direct_To_Consumer" | "League_Pooled" | "Collapsed"
+    val localTvModel: String = "RSN_Traditional", // "RSN_Traditional" | "Direct_To_Consumer" | "League_Pooled" | "Metro_Pool_Split" | "Collapsed"
     val stadiumStatus: String = "Modern", // "Modern" | "Aging" | "Shared" | "Expansion_Temp"
+    val stadiumAge: Int = 12,
+    val stadiumCondition: Int = 82,
+    val namingRights: NamingRightsDeal? = null,
+    val metroPoolSplit: Boolean = false,
     val headCoach: HeadCoach = HeadCoach(),
     val branding: TeamBranding,
     val cinderellaBuffWeeks: Int = 0,
@@ -213,7 +265,12 @@ data class Player(
     val currentPrimaryStat: Int = 0,
     val currentSecondaryStat: Int = 0,
     val currentTertiaryStat: Int = 0,
-    val gamesPlayedThisYear: Int = 0
+    val gamesPlayedThisYear: Int = 0,
+    val flightRiskWeeks: Int = 0,
+    val salaryMillions: Double = 0.0,
+    val careerPrimaryStat: Int = 0,
+    val careerSecondaryStat: Int = 0,
+    val careerTertiaryStat: Int = 0
 )
 
 data class PeriodSplit(
@@ -231,7 +288,10 @@ data class BoxScorePlayerStat(
     val stat2: Int,
     val stat3: Int,
     val stat4: Int,
-    val gameGrade: Double
+    val gameGrade: Double,
+    val stat5: Int = 0,
+    val stat6: Int = 0,
+    val stat7: Int = 0
 )
 
 data class BoxScore(
@@ -250,7 +310,9 @@ data class BoxScore(
     val isScandalTagged: Boolean = false,
     val periodSplits: List<PeriodSplit> = emptyList(),
     val homeConferenceRulesApplied: List<String> = emptyList(),
-    val playerStats: List<BoxScorePlayerStat> = emptyList()
+    val playerStats: List<BoxScorePlayerStat> = emptyList(),
+    val penaltySummary: String? = null,
+    val shootoutWinnerId: String? = null
 )
 
 data class ScheduledGame(
@@ -269,7 +331,9 @@ data class ScheduledGame(
     val isRematchTarget: Boolean = false,
     val isLockedMatchup: Boolean = false,
     val holidayTag: String? = null,
-    val isOverseasShowcase: Boolean = false
+    val isOverseasShowcase: Boolean = false,
+    val seriesGameNumber: Int = 0,
+    val seriesScoreLabel: String? = null
 )
 
 data class CrisisOption(

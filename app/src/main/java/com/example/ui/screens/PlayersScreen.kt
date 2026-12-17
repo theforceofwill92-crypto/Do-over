@@ -107,19 +107,27 @@ fun PlayersScreen(
             }
             "WATCH" -> {
                 val flagged = league.players.filter {
-                    it.bannedForLife || it.injuryWeeks > 0 || it.grievanceTag != null || it.isGenerational
+                    it.bannedForLife ||
+                        it.flightRiskWeeks > 0 ||
+                        it.id in league.rivalLeague.poachedPlayers ||
+                        it.injuryWeeks > 0 ||
+                        it.grievanceTag != null ||
+                        it.isGenerational
                 }.sortedByDescending { it.rating }
 
                 items(flagged, key = { it.id }) { p ->
                     val team = teamsById[p.teamId]
+                    val isPoached = p.id in league.rivalLeague.poachedPlayers
                     val statusTag = when {
                         p.bannedForLife -> "BANNED FOR LIFE"
+                        isPoached -> "DEFECTED TO RIVAL"
+                        p.flightRiskWeeks > 0 -> "FLIGHT RISK (1 WK)"
                         p.injuryWeeks > 0 -> "INJURED (${p.injuryWeeks}w)"
                         p.grievanceTag != null -> "GRIEVANCE: ${p.grievanceTag}"
-                        else -> "GENERATIONAL ICON"
+                        else -> "WONDERKID / ICON"
                     }
                     val tagColor = when {
-                        p.bannedForLife -> BroadcastRed
+                        p.bannedForLife || isPoached || p.flightRiskWeeks > 0 -> BroadcastRed
                         p.injuryWeeks > 0 -> BroadcastAmber
                         p.grievanceTag != null -> BroadcastSky
                         else -> BroadcastEmerald
@@ -189,11 +197,20 @@ fun PlayersScreen(
                                 color = BroadcastAmber
                             )
                             Text(
-                                text = "${league.championshipsAwarded} Titles Awarded • ${league.hallOfFame.size} Hall of Famers",
+                                text = "${league.championshipsAwarded} Titles Awarded • ${league.championshipRings.size} Rings • ${league.hallOfFame.size} HOF",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )
                         }
+                    }
+                }
+
+                if (league.championshipRings.isNotEmpty()) {
+                    item {
+                        Text("CHAMPIONSHIP RINGS", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                    }
+                    items(league.championshipRings, key = { "${it.year}_${it.teamId}_ring" }) { ring ->
+                        com.example.ui.modals.ChampionshipRingCard(ring = ring)
                     }
                 }
 

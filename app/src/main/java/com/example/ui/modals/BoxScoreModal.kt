@@ -98,7 +98,9 @@ fun BoxScoreModal(
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("FINAL", style = MaterialTheme.typography.labelSmall, color = BroadcastAmber)
-                    if (box.periodSplits.size > sportMeta.periodHeaders.size) {
+                    if (box.shootoutWinnerId != null) {
+                        Text("ET / PK", style = MaterialTheme.typography.labelSmall, color = BroadcastSky)
+                    } else if (box.periodSplits.size > sportMeta.periodHeaders.size) {
                         Text(sportMeta.overtimeLabel, style = MaterialTheme.typography.labelSmall, color = BroadcastSky)
                     }
                 }
@@ -109,6 +111,24 @@ fun BoxScoreModal(
                     }
                     Text(home?.abbreviation ?: "HOM", style = MaterialTheme.typography.titleMedium, color = TextSecondary)
                     Text(box.homeScore.toString(), style = MaterialTheme.typography.displaySmall, color = TextPrimary)
+                }
+            }
+
+            if (box.penaltySummary != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(BroadcastSky.copy(alpha = 0.14f))
+                        .border(1.dp, BroadcastSky.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = box.penaltySummary,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = BroadcastSky
+                    )
                 }
             }
 
@@ -242,23 +262,20 @@ fun BoxScoreModal(
                 }
             }
 
-            val cols = sportMeta.statHeaders.map { h -> TableColumn(h, 52.dp) } + listOf(TableColumn("GRD", 54.dp))
+            val cols = sportMeta.statHeaders.map { h -> TableColumn(h, 48.dp) } + listOf(TableColumn("GRD", 52.dp))
             val rows = filteredStats.map { st ->
                 val t = if (st.teamId == home?.id) home else away
                 val mvpPrefix = if (st.playerId == box.mvpPlayerId) "★ " else ""
+                val statValues = listOf(st.stat1, st.stat2, st.stat3, st.stat4, st.stat5, st.stat6, st.stat7)
+                    .take(sportMeta.statHeaders.size)
+                    .map { it.toString() }
                 StickyTableRow(
                     id = st.playerId,
                     stickyTitle = "$mvpPrefix${st.playerName}",
                     stickySubtitle = "${t?.abbreviation ?: ""} • ${st.position}",
                     team = t,
                     badgeColor = t?.let { Color(it.branding.primaryColor) },
-                    cells = listOf(
-                        st.stat1.toString(),
-                        st.stat2.toString(),
-                        st.stat3.toString(),
-                        st.stat4.toString(),
-                        st.gameGrade.toString()
-                    ),
+                    cells = statValues + listOf(st.gameGrade.toString()),
                     highlight = st.playerId == box.mvpPlayerId
                 )
             }

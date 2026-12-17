@@ -290,10 +290,10 @@ object ScheduleEngine {
                 val awayStar = players.filter { it.teamId == raw.awayId }.maxOfOrNull { it.rating } ?: 78
                 val bigBonus = (if (home?.marketTier == "big") 8 else 0) + (if (away?.marketTier == "big") 8 else 0)
                 val divBonus = if (home != null && away != null && home.divisionId == away.divisionId) 7 else 0
-                val genBonus = if (raw.homeId in genTeamIds || raw.awayId in genTeamIds) 6 else 0
+                val genBonus = if (raw.homeId in genTeamIds || raw.awayId in genTeamIds) 15 else 0
                 val overseasBonus = if (raw.isOverseasShowcase) 8 else 0
                 val baseHype = ((homeStar + awayStar) / 2 - 24 + bigBonus + divBonus + genBonus + overseasBonus + rng.nextInt(-3, 6))
-                    .coerceIn(42, 97)
+                    .coerceIn(42, 99)
                 val finalHype = if (raw.isLocked) maxOf(baseHype, 95) else baseHype
                 raw to finalHype
             }.sortedByDescending { it.second }

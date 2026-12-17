@@ -13,11 +13,15 @@ object BoxScoreGenerator {
     )
 
     private fun schemeModifiers(scheme: String): SchemeModifiers = when (scheme) {
-        "AirRaid" -> SchemeModifiers(ratingBonus = 1.4, ownPaceMult = 1.10, oppPaceMult = 1.04)
-        "TempoBlitz" -> SchemeModifiers(ratingBonus = 1.0, ownPaceMult = 1.12, oppPaceMult = 1.08)
-        "GrindItOut" -> SchemeModifiers(ratingBonus = 1.3, ownPaceMult = 0.90, oppPaceMult = 0.88)
-        "SmallBall" -> SchemeModifiers(ratingBonus = 1.1, ownPaceMult = 1.07, oppPaceMult = 1.03)
-        else -> SchemeModifiers(ratingBonus = 0.8, ownPaceMult = 1.0, oppPaceMult = 1.0)
+        "Pace & Space", "AirRaid", "TempoBlitz", "SmallBall" ->
+            SchemeModifiers(ratingBonus = 1.2, ownPaceMult = 1.12, oppPaceMult = 1.06)
+        "Grind-It-Out", "GrindItOut" ->
+            SchemeModifiers(ratingBonus = 1.3, ownPaceMult = 0.89, oppPaceMult = 0.86)
+        "Player Developer" ->
+            SchemeModifiers(ratingBonus = 0.9, ownPaceMult = 1.03, oppPaceMult = 1.01)
+        "Hardliner" ->
+            SchemeModifiers(ratingBonus = 1.5, ownPaceMult = 0.97, oppPaceMult = 0.95)
+        else -> SchemeModifiers(ratingBonus = 0.9, ownPaceMult = 1.0, oppPaceMult = 1.0)
     }
 
     /**
@@ -78,22 +82,47 @@ object BoxScoreGenerator {
         var wentToOt = false
         var homeOtPts = 0
         var awayOtPts = 0
+        var wentToPk = false
+        var homePk = 0
+        var awayPk = 0
+        var penaltySummary: String? = null
+        var shootoutWinnerId: String? = null
 
-        // Prevent ties in basketball, baseball, hockey, playoffs, or when home conference/league enables showcase OT
-        if (homeRegScore == awayRegScore && (state.sport != "football" || hasOvertimeShootout || game.isPlayoff)) {
+        // Regular-season Football & Soccer allow draws unless showcase OT is enabled.
+        // Knockout/playoff games always decide a winner (Soccer uses Extra Time + Penalty Shootout).
+        val allowDrawHere = !game.isPlayoff && (state.sport == "football" || state.sport == "soccer") && !hasOvertimeShootout
+        if (homeRegScore == awayRegScore && !allowDrawHere) {
             wentToOt = true
-            val otMargin = when (state.sport) {
-                "football" -> if (hasOvertimeShootout) 6 else 3
-                "basketball" -> rng.nextInt(3, 8)
-                else -> 1
-            }
-            val otLoserPts = if (state.sport == "basketball") rng.nextInt(6, 11) else 0
-            if (homeStrength + rng.nextDouble(-3.0, 3.0) >= awayStrength) {
-                homeOtPts = otLoserPts + otMargin
-                awayOtPts = otLoserPts
+            if (state.sport == "soccer") {
+                // Extra Time (30 min): chance of goal(s)
+                if (rng.nextFloat() < 0.35f) {
+                    if (homeStrength + rng.nextDouble(-3.0, 3.0) >= awayStrength) homeOtPts = 1 else awayOtPts = 1
+                }
+                if (homeRegScore + homeOtPts == awayRegScore + awayOtPts) {
+                    wentToPk = true
+                    val homeWinsPk = (homeStrength + rng.nextDouble(-4.0, 4.0)) >= awayStrength
+                    val loserPk = rng.nextInt(3, 5)
+                    val winnerPk = loserPk + 1
+                    homePk = if (homeWinsPk) winnerPk else loserPk
+                    awayPk = if (homeWinsPk) loserPk else winnerPk
+                    shootoutWinnerId = if (homeWinsPk) home.id else away.id
+                    val winAbbr = if (homeWinsPk) home.abbreviation else away.abbreviation
+                    penaltySummary = "$winAbbr wins PK $homePk-$awayPk"
+                }
             } else {
-                homeOtPts = otLoserPts
-                awayOtPts = otLoserPts + otMargin
+                val otMargin = when (state.sport) {
+                    "football" -> if (hasOvertimeShootout) 6 else 3
+                    "basketball" -> rng.nextInt(3, 8)
+                    else -> 1
+                }
+                val otLoserPts = if (state.sport == "basketball") rng.nextInt(6, 11) else 0
+                if (homeStrength + rng.nextDouble(-3.0, 3.0) >= awayStrength) {
+                    homeOtPts = otLoserPts + otMargin
+                    awayOtPts = otLoserPts
+                } else {
+                    homeOtPts = otLoserPts
+                    awayOtPts = otLoserPts + otMargin
+                }
             }
         }
 
@@ -107,6 +136,9 @@ object BoxScoreGenerator {
             wentToOt = wentToOt,
             homeOt = homeOtPts,
             awayOt = awayOtPts,
+            wentToPk = wentToPk,
+            homePk = homePk,
+            awayPk = awayPk,
             rng = rng
         )
 
@@ -114,6 +146,8 @@ object BoxScoreGenerator {
             sport = state.sport,
             roster = homeActive,
             teamScore = homeScore,
+            oppScore = awayScore,
+            wentToEt = wentToOt,
             scheme = home.headCoach.scheme,
             rng = rng
         )
@@ -121,6 +155,8 @@ object BoxScoreGenerator {
             sport = state.sport,
             roster = awayActive,
             teamScore = awayScore,
+            oppScore = homeScore,
+            wentToEt = wentToOt,
             scheme = away.headCoach.scheme,
             rng = rng
         )
@@ -172,7 +208,9 @@ object BoxScoreGenerator {
             isScandalTagged = game.isFlaggedScandal,
             periodSplits = periodSplits,
             homeConferenceRulesApplied = homeConfRules,
-            playerStats = allStats
+            playerStats = allStats,
+            penaltySummary = penaltySummary,
+            shootoutWinnerId = shootoutWinnerId
         )
     }
 
@@ -182,6 +220,7 @@ object BoxScoreGenerator {
             "football" -> raw.roundToInt().coerceIn(3, 56)
             "basketball" -> raw.roundToInt().coerceIn(78, 148)
             "baseball" -> raw.roundToInt().coerceIn(0, 14)
+            "soccer" -> raw.roundToInt().coerceIn(0, 6)
             else -> raw.roundToInt().coerceIn(0, 8)
         }
     }
@@ -193,6 +232,9 @@ object BoxScoreGenerator {
         wentToOt: Boolean,
         homeOt: Int,
         awayOt: Int,
+        wentToPk: Boolean,
+        homePk: Int,
+        awayPk: Int,
         rng: Random
     ): List<PeriodSplit> {
         val labels = sportMeta.periodHeaders
@@ -202,7 +244,11 @@ object BoxScoreGenerator {
             PeriodSplit(label = lbl, homeScore = homeParts[idx], awayScore = awayParts[idx])
         }.toMutableList()
         if (wentToOt) {
-            splits.add(PeriodSplit(label = sportMeta.overtimeLabel, homeScore = homeOt, awayScore = awayOt))
+            val otLbl = if (sportMeta.id == "soccer") "ET" else sportMeta.overtimeLabel
+            splits.add(PeriodSplit(label = otLbl, homeScore = homeOt, awayScore = awayOt))
+        }
+        if (wentToPk) {
+            splits.add(PeriodSplit(label = "PK", homeScore = homePk, awayScore = awayPk))
         }
         return splits
     }
@@ -250,6 +296,8 @@ object BoxScoreGenerator {
         sport: String,
         roster: List<Player>,
         teamScore: Int,
+        oppScore: Int,
+        wentToEt: Boolean,
         scheme: String,
         rng: Random
     ): List<BoxScorePlayerStat> {
@@ -259,7 +307,7 @@ object BoxScoreGenerator {
         return when (sport) {
             "basketball" -> {
                 val weights = active.map { p ->
-                    val schemeBoost = if (scheme == "SmallBall" && p.position in listOf("PG", "SG", "SF")) 1.15 else 1.0
+                    val schemeBoost = if (scheme in listOf("Pace & Space", "SmallBall") && p.position in listOf("PG", "SG", "SF")) 1.15 else 1.0
                     (p.usageRate * (p.rating / 80.0) * schemeBoost).coerceAtLeast(10.0)
                 }
                 val ptsAlloc = allocateByUsage(teamScore, weights)
@@ -283,7 +331,7 @@ object BoxScoreGenerator {
                 val skillTds = allocateByUsage(totalTds, skillWeights)
                 val tdMap = skillPlayers.mapIndexed { i, p -> p.id to skillTds[i] }.toMap()
                 val recTdSum = skillPlayers.filter { it.position in listOf("WR", "TE") }.sumOf { tdMap[it.id] ?: 0 }
-                val airRaidMult = if (scheme == "AirRaid") 1.18 else if (scheme == "GrindItOut") 0.88 else 1.0
+                val airRaidMult = if (scheme in listOf("Pace & Space", "AirRaid")) 1.18 else if (scheme in listOf("Grind-It-Out", "GrindItOut")) 0.88 else 1.0
 
                 val skillYardsTotal = ((teamScore * 14.5 + 180) * airRaidMult).roundToInt().coerceAtLeast(120)
                 val skillYdsAlloc = allocateByUsage(skillYardsTotal, skillWeights)
@@ -330,6 +378,52 @@ object BoxScoreGenerator {
                     }
                     val grade = 58.0 + s1 * 6.0 + s2 * 12.0 + s3 * 4.0 + (if (p.position in listOf("SP", "RP")) s4 * 2.5 else 0.0)
                     BoxScorePlayerStat(p.id, p.name, p.teamId, p.position, s1, s2, s3, s4, (grade * 10.0).roundToInt() / 10.0)
+                }
+            }
+
+            "soccer" -> {
+                val outfield = active.filter { it.position != "GK" }.ifEmpty { active }
+                val fieldWeights = outfield.map { p ->
+                    val posMult = when (p.position) {
+                        "FWD" -> 1.65
+                        "MID" -> 1.15
+                        else -> 0.45
+                    }
+                    (p.usageRate * (p.rating / 80.0) * posMult).coerceAtLeast(8.0)
+                }
+                val goalAlloc = allocateByUsage(teamScore, fieldWeights)
+                val goalMap = outfield.mapIndexed { i, p -> p.id to goalAlloc[i] }.toMap()
+                val assistTarget = (teamScore * 0.85).roundToInt()
+                val assistAlloc = allocateByUsage(assistTarget, fieldWeights)
+                val assistMap = outfield.mapIndexed { i, p -> p.id to assistAlloc[i] }.toMap()
+
+                active.map { p ->
+                    if (p.position == "GK") {
+                        val saves = (2 + rng.nextInt(1, 6) + (3 - oppScore).coerceAtLeast(0)).coerceIn(1, 10)
+                        val yc = if (rng.nextFloat() < 0.08f) 1 else 0
+                        val min = if (wentToEt) 120 else 90
+                        val grade = (62.0 + saves * 2.4 - oppScore * 3.0).coerceIn(50.0, 96.0)
+                        BoxScorePlayerStat(
+                            p.id, p.name, p.teamId, p.position,
+                            stat1 = 0, stat2 = 0, stat3 = 0, stat4 = saves,
+                            gameGrade = (grade * 10.0).roundToInt() / 10.0,
+                            stat5 = yc, stat6 = 0, stat7 = min
+                        )
+                    } else {
+                        val g = goalMap[p.id] ?: 0
+                        val a = assistMap[p.id] ?: 0
+                        val sh = (g + (if (p.position == "FWD") 2 else 1) + rng.nextInt(0, 3)).coerceAtLeast(g)
+                        val yc = if (rng.nextFloat() < 0.16f) 1 else 0
+                        val rc = if (yc == 1 && rng.nextFloat() < 0.10f) 1 else 0
+                        val min = if (rc == 1) rng.nextInt(48, 86) else if (wentToEt) rng.nextInt(98, 121) else rng.nextInt(68, 91)
+                        val grade = (60.0 + g * 12.0 + a * 7.5 + sh * 0.9 - yc * 1.5 - rc * 8.0).coerceIn(45.0, 99.0)
+                        BoxScorePlayerStat(
+                            p.id, p.name, p.teamId, p.position,
+                            stat1 = g, stat2 = a, stat3 = sh, stat4 = 0,
+                            gameGrade = (grade * 10.0).roundToInt() / 10.0,
+                            stat5 = yc, stat6 = rc, stat7 = min
+                        )
+                    }
                 }
             }
 

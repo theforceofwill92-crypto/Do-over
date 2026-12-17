@@ -14,7 +14,7 @@ object SimEngine {
 
         val sportMeta = SportsConfig.sports[currentState.sport] ?: SportsConfig.sports.getValue("football")
         val regWeeks = SportsConfig.totalRegularWeeks(currentState.sport, currentState.alignment.byeWeeksPerTeam)
-        val maxPlayoffWeek = regWeeks + if (currentState.alignment.playoffPreset == "pennant_only") 1 else 3
+        val maxPlayoffWeek = PostseasonEngine.maxPlayoffWeekFor(currentState)
 
         // Check if season is finished -> Run Offseason Rollover
         if (currentState.week > maxPlayoffWeek || currentState.lockoutState.stage == 3) {
@@ -36,7 +36,9 @@ object SimEngine {
         var tvHype = currentState.tvHype
         var lowFanWeeks = currentState.lowFanBoycottWeeks
         var championshipsAwarded = currentState.championshipsAwarded
+        var finalsSeriesSummary = currentState.finalsSeriesSummary
         val champHistory = currentState.championsHistory.toMutableList()
+        val ringsList = currentState.championshipRings.toMutableList()
 
         // Lockout stage cancellations
         val isWeekCanceledByLockout = currentState.lockoutState.active && (
@@ -65,10 +67,11 @@ object SimEngine {
                 )
             )
         } else {
-            // Simulate all scheduled games for currentWeek
+            // Simulate all scheduled games for currentWeek (Finals handled via PostseasonEngine below)
             for (i in updatedSchedule.indices) {
                 val game = updatedSchedule[i]
                 if (game.week == currentWeek && !game.played && !game.canceledByLockout) {
+                    if (currentWeek == maxPlayoffWeek && game.isPlayoff && game.id == "po_final") continue
                     val home = teamsMap[game.homeId] ?: continue
                     val away = teamsMap[game.awayId] ?: continue
                     val homeRoster = playersList.filter { it.teamId == home.id }
@@ -106,7 +109,7 @@ object SimEngine {
                             losses = away.losses + if (homeWon) 1 else 0,
                             ties = away.ties + if (tie) 1 else 0,
                             pointsFor = away.pointsFor + box.awayScore,
-                            pointsAgainst = away.pointsAgainst + box.awayScore,
+                            pointsAgainst = away.pointsAgainst + box.homeScore,
                             fatigue = (away.fatigue + if (home.continentBloc != away.continentBloc) 8 else 3).coerceAtMost(40),
                             cinderellaBuffWeeks = (away.cinderellaBuffWeeks - 1).coerceAtLeast(0),
                             weeksHeld = if (away.isLeagueOwned) away.weeksHeld + 1 else away.weeksHeld,
@@ -114,19 +117,51 @@ object SimEngine {
                         )
                     }
 
-                    // Update player cumulative season stats & records
+                    // Update player cumulative season & career stats & records
                     val statsById = box.playerStats.associateBy { it.playerId }
                     for (pIdx in playersList.indices) {
                         val p = playersList[pIdx]
                         val st = statsById[p.id]
                         if (st != null) {
+                            val nextCareer1 = p.careerPrimaryStat + st.stat1
+                            val nextCareer2 = p.careerSecondaryStat + st.stat2
+                            val nextCareer3 = p.careerTertiaryStat + st.stat3
                             playersList[pIdx] = p.copy(
                                 currentPrimaryStat = p.currentPrimaryStat + st.stat1,
                                 currentSecondaryStat = p.currentSecondaryStat + st.stat2,
                                 currentTertiaryStat = p.currentTertiaryStat + st.stat3,
+                                careerPrimaryStat = nextCareer1,
+                                careerSecondaryStat = nextCareer2,
+                                careerTertiaryStat = nextCareer3,
                                 gamesPlayedThisYear = p.gamesPlayedThisYear + 1
                             )
+                            val abbr = teamsMap[p.teamId]?.abbreviation ?: "PRO"
+                            if (nextCareer1 > (updatedRecords["career_1"]?.value ?: 0)) {
+                                updatedRecords["career_1"] = RecordEntry(
+                                    recordKey = "career_1",
+                                    label = "Career ${sportMeta.leaderLabel1} Leader",
+                                    holderName = p.name,
+                                    teamAbbr = abbr,
+                                    value = nextCareer1,
+                                    yearSet = currentState.year
+                                )
+                            }
+                            if (nextCareer2 > (updatedRecords["career_2"]?.value ?: 0)) {
+                                updatedRecords["career_2"] = RecordEntry(
+                                    recordKey = "career_2",
+                                    label = "Career ${sportMeta.leaderLabel2} Leader",
+                                    holderName = p.name,
+                                    teamAbbr = abbr,
+                                    value = nextCareer2,
+                                    yearSet = currentState.year
+                                )
+                            }
                         }
+                    }
+
+                    if (game.isPlayoff && (home.country != "USA" || away.country != "USA")) {
+                        // +15% Playoff Global Merch Boost when non-US clubs compete in postseason
+                        cash = ((cash + 2.5) * 10.0).roundToInt() / 10.0
                     }
 
                     if (box.isRecordBreaking && box.recordNote != null) {
@@ -145,6 +180,110 @@ object SimEngine {
                             fanApp = (fanApp + 2).coerceAtMost(100)
                             news.add(0, NewsItem("n_rec_${game.id}", currentState.year, currentWeek, "GAME", box.recordNote))
                         }
+                    }
+                }
+            }
+
+            // Championship Finals Week Resolution (Neutral-Site Super Bowl vs Best-of-7 2-2-1-1-1 / 2-3-2)
+            if (currentWeek == maxPlayoffWeek) {
+                val finalsIdx = updatedSchedule.indexOfFirst {
+                    it.week == maxPlayoffWeek && it.isPlayoff && !it.played && !it.canceledByLockout && it.id == "po_final"
+                }
+                if (finalsIdx >= 0) {
+                    val finalsTemplate = updatedSchedule[finalsIdx]
+                    val outcome = PostseasonEngine.simulateFinalsWeek(
+                        state = currentState,
+                        finalsTemplate = finalsTemplate,
+                        teamsMap = teamsMap,
+                        playersList = playersList,
+                        rng = rng
+                    )
+                    updatedSchedule[finalsIdx] = outcome.playedGames.first()
+                    if (outcome.playedGames.size > 1) {
+                        updatedSchedule.addAll(outcome.playedGames.drop(1))
+                    }
+                    outcome.playedGames.forEach { pg ->
+                        val b = pg.boxScore ?: return@forEach
+                        val statsById = b.playerStats.associateBy { it.playerId }
+                        for (pIdx in playersList.indices) {
+                            val p = playersList[pIdx]
+                            val st = statsById[p.id]
+                            if (st != null) {
+                                playersList[pIdx] = p.copy(
+                                    currentPrimaryStat = p.currentPrimaryStat + st.stat1,
+                                    currentSecondaryStat = p.currentSecondaryStat + st.stat2,
+                                    currentTertiaryStat = p.currentTertiaryStat + st.stat3,
+                                    gamesPlayedThisYear = p.gamesPlayedThisYear + 1
+                                )
+                            }
+                        }
+                        val hCountry = teamsMap[pg.homeId]?.country ?: "USA"
+                        val aCountry = teamsMap[pg.awayId]?.country ?: "USA"
+                        if (hCountry != "USA" || aCountry != "USA") {
+                            cash = ((cash + 2.5) * 10.0).roundToInt() / 10.0
+                        }
+                    }
+                    cash = ((cash + outcome.gateCashEarned) * 10.0).roundToInt() / 10.0
+                    finalsSeriesSummary = outcome.finalScoreSummary
+                    if (outcome.hitGame7Jackpot) {
+                        tvHype = (tvHype + 10).coerceAtMost(100)
+                        fanApp = (fanApp + 8).coerceAtMost(100)
+                        news.add(
+                            0,
+                            NewsItem(
+                                id = "n_g7_${currentState.year}",
+                                year = currentState.year,
+                                week = currentWeek,
+                                category = "GAME",
+                                headline = "GAME 7 RATINGS JACKPOT: Epic 7-game Finals delivers +$14M gate/ad windfall & +10 TV Hype!"
+                            )
+                        )
+                    }
+                    val winner = teamsMap[outcome.championId]
+                    val loser = teamsMap[outcome.runnerUpId]
+                    if (winner != null) {
+                        teamsMap[winner.id] = winner.copy(championships = winner.championships + 1)
+                        championshipsAwarded += 1
+                        champHistory.add(
+                            0,
+                            ChampionRecord(
+                                year = currentState.year,
+                                teamId = winner.id,
+                                teamName = "${winner.city} ${winner.name}",
+                                teamAbbr = winner.abbreviation,
+                                runnerUpAbbr = loser?.abbreviation ?: "OPP",
+                                finalsScore = outcome.finalScoreSummary,
+                                mvpName = outcome.mvpName
+                            )
+                        )
+                        if (ringsList.none { it.year == currentState.year }) {
+                            ringsList.add(
+                                0,
+                                ChampionshipRing(
+                                    year = currentState.year,
+                                    teamId = winner.id,
+                                    teamName = "${winner.city} ${winner.name}",
+                                    teamAbbr = winner.abbreviation,
+                                    primaryColor = winner.branding.primaryColor,
+                                    secondaryColor = winner.branding.secondaryColor,
+                                    badgeStyle = winner.branding.badgeStyle,
+                                    mvpName = outcome.mvpName,
+                                    finalsSummary = outcome.finalScoreSummary,
+                                    sport = currentState.sport
+                                )
+                            )
+                        }
+                        val hostTag = currentState.finalsHostCity?.let { " in $it" } ?: ""
+                        news.add(
+                            0,
+                            NewsItem(
+                                id = "n_champ_${currentState.year}",
+                                year = currentState.year,
+                                week = currentWeek,
+                                category = "GAME",
+                                headline = "${winner.city} ${winner.name} win ${currentState.year} ${sportMeta.championshipName}$hostTag (${outcome.finalScoreSummary})! MVP: ${outcome.mvpName}"
+                            )
+                        )
                     }
                 }
             }
@@ -185,15 +324,21 @@ object SimEngine {
                     (currentState.broadcastDeals.streamingExclusive?.annualValueMillions ?: 0.0) +
                     (currentState.broadcastDeals.pacificStreamingSlot?.annualValueMillions ?: 0.0)
                 ) / regWeeks.toDouble()
+            val effSponsor: (SponsorDeal?) -> Double = { d ->
+                if (d == null) 0.0 else if (d.slashedByDemandFailure) d.annualValueMillions * 0.5 else d.annualValueMillions
+            }
             val weeklySponsor = (
-                (currentState.leagueSponsors.apparel?.annualValueMillions ?: 0.0) +
-                    (currentState.leagueSponsors.beverage?.annualValueMillions ?: 0.0) +
-                    (currentState.leagueSponsors.tech?.annualValueMillions ?: 0.0) +
-                    (currentState.leagueSponsors.betting?.annualValueMillions ?: 0.0)
+                effSponsor(currentState.leagueSponsors.apparel) +
+                    effSponsor(currentState.leagueSponsors.beverage) +
+                    effSponsor(currentState.leagueSponsors.tech) +
+                    effSponsor(currentState.leagueSponsors.betting)
                 ) / regWeeks.toDouble()
+            val weeklyNamingRights = teamsMap.values.sumOf { it.namingRights?.annualRevenueMillions ?: 0.0 } / (regWeeks.toDouble() * 4.0)
+            val sharingStabilizer = (currentState.revenueSharingRate / 25.0) * 0.45
             val leagueOwnedDrain = teamsMap.values.count { it.isLeagueOwned } * 1.4
             val replayTechCost = if ("automated_officiating" in currentState.alignment.leagueRules) 0.4 else 0.0
-            val netWeekly = (weeklyMedia * mogulTvMult) + weeklySponsor + 1.1 - leagueOwnedDrain - replayTechCost
+            val nonUsSalaryPremiumCost = teamsMap.values.count { it.country != "USA" } * 0.25
+            val netWeekly = (weeklyMedia * mogulTvMult) + weeklySponsor + weeklyNamingRights + sharingStabilizer + 1.0 - leagueOwnedDrain - replayTechCost - nonUsSalaryPremiumCost
             cash = ((cash + netWeekly) * 10.0).roundToInt() / 10.0
 
             // Rule drift
@@ -207,27 +352,30 @@ object SimEngine {
 
         // Seed Playoffs if regular season just finished, or advance playoff bracket
         if (currentWeek == regWeeks) {
-            val playoffGames = buildPlayoffNextRound(
+            val playoffGames = PostseasonEngine.buildNextPlayoffRound(
+                state = currentState,
                 teams = teamsMap.values.toList(),
                 roundWeek = regWeeks + 1,
-                preset = currentState.alignment.playoffPreset,
-                conferences = currentState.alignment.conferences,
                 existingGames = updatedSchedule,
                 regWeeks = regWeeks
             )
             updatedSchedule.addAll(playoffGames)
-            news.add(0, NewsItem("n_po_start_${currentState.year}", currentState.year, currentWeek, "GAME", "Regular season concludes! Playoff bracket is set for ${sportMeta.championshipName}."))
+            val bracketNote = if (PostseasonEngine.isWorldBracketActive(currentState)) {
+                "Regional North American & Overseas playoffs set for the World Championship Bracket!"
+            } else {
+                "Regular season concludes! Playoff bracket is set for ${sportMeta.championshipName}."
+            }
+            news.add(0, NewsItem("n_po_start_${currentState.year}", currentState.year, currentWeek, "GAME", bracketNote))
         } else if (currentWeek in (regWeeks + 1) until maxPlayoffWeek) {
-            val nextRoundGames = buildPlayoffNextRound(
+            val nextRoundGames = PostseasonEngine.buildNextPlayoffRound(
+                state = currentState,
                 teams = teamsMap.values.toList(),
                 roundWeek = currentWeek + 1,
-                preset = currentState.alignment.playoffPreset,
-                conferences = currentState.alignment.conferences,
                 existingGames = updatedSchedule,
                 regWeeks = regWeeks
             )
             updatedSchedule.addAll(nextRoundGames)
-        } else if (currentWeek == maxPlayoffWeek) {
+        } else if (currentWeek == maxPlayoffWeek && finalsSeriesSummary == null) {
             val finalsGame = updatedSchedule.lastOrNull { it.week == maxPlayoffWeek && it.isPlayoff && it.played }
             val box = finalsGame?.boxScore
             if (finalsGame != null && box != null) {
@@ -264,11 +412,11 @@ object SimEngine {
             }
         }
 
-        // Boycott counter
+        // Boycott counter (2-week grace period when fanSentiment < 25)
         lowFanWeeks = if (fanApp < 25) lowFanWeeks + 1 else 0
         var firedReason: String? = null
         if (lowFanWeeks >= 3) {
-            firedReason = "Sustained Fan Boycott (<25% sentiment for 3 consecutive weeks) forced your resignation."
+            firedReason = "Sustained Fan Boycott (<25% sentiment after 2-week grace period) forced your resignation."
         }
 
         var intermediateState = currentState.copy(
@@ -283,97 +431,111 @@ object SimEngine {
             tvHype = tvHype,
             lowFanBoycottWeeks = lowFanWeeks,
             championshipsAwarded = championshipsAwarded,
+            finalsSeriesSummary = finalsSeriesSummary,
             teams = teamsMap.values.toList(),
             players = playersList,
             schedule = updatedSchedule,
             newsTicker = news.take(40),
             recordBook = updatedRecords,
             championsHistory = champHistory,
+            championshipRings = ringsList,
             firedReason = firedReason
         )
 
-        // Rival League growth
+        // Rival League growth & 1-week Flight Risk defection pipeline
         if (intermediateState.rivalLeague.isActive) {
-            val rival = intermediateState.rivalLeague
+            var rival = intermediateState.rivalLeague
+            val updatedPlayers = intermediateState.players.toMutableList()
+            val teamsLookup = intermediateState.teams.associateBy { it.id }
+            val extraNews = intermediateState.newsTicker.toMutableList()
+
+            for (idx in updatedPlayers.indices) {
+                val p = updatedPlayers[idx]
+                if (p.bannedForLife || p.id in rival.poachedPlayers) continue
+                val teamScheme = teamsLookup[p.teamId]?.headCoach?.scheme
+                val moraleShift = if (teamScheme == "Hardliner" && p.grievanceTag != null) -2 else 0
+                val nextMorale = (p.morale + moraleShift).coerceIn(10, 100)
+
+                if (p.flightRiskWeeks >= 1 && p.rating >= 82) {
+                    // 1-week window expired without intervention -> defects to Rival (+20 Rival Hype)
+                    rival = rival.copy(
+                        hype = (rival.hype + 20).coerceAtMost(100),
+                        poachedPlayers = (rival.poachedPlayers + p.id).distinct()
+                    )
+                    updatedPlayers[idx] = p.copy(morale = nextMorale, flightRiskWeeks = 0)
+                    extraNews.add(
+                        0,
+                        NewsItem(
+                            id = "n_def_${currentState.year}_${currentWeek}_${p.id}",
+                            year = currentState.year,
+                            week = currentWeek,
+                            category = "LABOR",
+                            headline = "DEFECTION: ${p.name} jumps to ${rival.name} (+20 Rival Hype)!"
+                        )
+                    )
+                } else if (nextMorale < 40 && p.rating >= 82 && p.flightRiskWeeks == 0) {
+                    updatedPlayers[idx] = p.copy(
+                        morale = nextMorale,
+                        flightRiskWeeks = 1,
+                        grievanceTag = p.grievanceTag ?: "Flight Risk"
+                    )
+                    extraNews.add(
+                        0,
+                        NewsItem(
+                            id = "n_fr_${currentState.year}_${currentWeek}_${p.id}",
+                            year = currentState.year,
+                            week = currentWeek,
+                            category = "LABOR",
+                            headline = "FLIGHT RISK: ${p.name} (${nextMorale}% morale) may defect in 1 week!"
+                        )
+                    )
+                } else if (moraleShift != 0) {
+                    updatedPlayers[idx] = p.copy(morale = nextMorale)
+                }
+            }
+
             intermediateState = intermediateState.copy(
+                players = updatedPlayers,
                 rivalLeague = rival.copy(
                     hype = (rival.hype + rng.nextInt(-1, 3)).coerceIn(10, 99)
-                )
+                ),
+                newsTicker = extraNews.take(40)
             )
         }
 
-        // Evaluate Crisis Director (strictly guarded inside CrisisData)
+        // Mid-season Trade Wire & Rumors (morale < 45 demands + contender/rebuilder proposals)
         if (intermediateState.firedReason == null && currentWeek <= regWeeks) {
-            val crisis = CrisisData.evaluateWeeklyCrisis(intermediateState, rng)
-            if (crisis != null) {
-                intermediateState = intermediateState.copy(activeCrisis = crisis)
+            val (rumors, proposals, tradeNews) = TradeEngine.generateWeeklyTradeActivity(intermediateState, rng)
+            if (tradeNews.isNotEmpty() || rumors != intermediateState.tradeRumors || proposals != intermediateState.tradeProposals) {
+                intermediateState = intermediateState.copy(
+                    tradeRumors = rumors,
+                    tradeProposals = proposals,
+                    newsTicker = (tradeNews + intermediateState.newsTicker).take(40)
+                )
+            }
+        }
+
+        // Evaluate Crisis Director (strictly guarded inside CrisisData) & Postseason Showcases
+        if (intermediateState.firedReason == null) {
+            if (currentWeek <= regWeeks) {
+                val crisis = CrisisData.evaluateWeeklyCrisis(intermediateState, rng)
+                if (crisis != null) {
+                    intermediateState = intermediateState.copy(activeCrisis = crisis)
+                }
+            }
+            if (intermediateState.activeCrisis == null && intermediateState.week in (regWeeks + 1)..maxPlayoffWeek) {
+                val showcase = com.example.data.InternationalCrisisBuilders.evaluatePostseasonShowcaseCrisis(
+                    state = intermediateState,
+                    regWeeks = regWeeks,
+                    maxPlayoffWeek = maxPlayoffWeek
+                )
+                if (showcase != null) {
+                    intermediateState = intermediateState.copy(activeCrisis = showcase)
+                }
             }
         }
 
         return intermediateState
-    }
-
-    private fun buildPlayoffNextRound(
-        teams: List<Team>,
-        roundWeek: Int,
-        preset: String,
-        conferences: List<String>,
-        existingGames: List<ScheduledGame>,
-        regWeeks: Int
-    ): List<ScheduledGame> {
-        val confChamps = conferences.mapNotNull { conf ->
-            teams.filter { it.conferenceId == conf }
-                .maxByOrNull { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
-        }
-        val rankedAll = teams.sortedByDescending { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
-
-        if (preset == "pennant_only") {
-            val t1 = confChamps.getOrNull(0) ?: rankedAll.getOrNull(0) ?: return emptyList()
-            val t2 = confChamps.getOrNull(1) ?: rankedAll.firstOrNull { it.id != t1.id } ?: return emptyList()
-            return listOf(
-                ScheduledGame("po_f_$roundWeek", roundWeek, t1.id, t2.id, "primeTime", 99, isPlayoff = true, playoffRoundLabel = "Championship Final")
-            )
-        }
-
-        val roundIndex = roundWeek - regWeeks
-        return when (roundIndex) {
-            1 -> {
-                val seeded = (confChamps + rankedAll.filter { r -> confChamps.none { it.id == r.id } }).take(8)
-                val games = mutableListOf<ScheduledGame>()
-                if (seeded.size >= 8) {
-                    games += ScheduledGame("po_qf_1", roundWeek, seeded[0].id, seeded[7].id, "primeTime", 91, isPlayoff = true, playoffRoundLabel = "Quarterfinal 1")
-                    games += ScheduledGame("po_qf_2", roundWeek, seeded[3].id, seeded[4].id, "streaming", 88, isPlayoff = true, playoffRoundLabel = "Quarterfinal 2")
-                    games += ScheduledGame("po_qf_3", roundWeek, seeded[1].id, seeded[6].id, "primeTime", 90, isPlayoff = true, playoffRoundLabel = "Quarterfinal 3")
-                    games += ScheduledGame("po_qf_4", roundWeek, seeded[2].id, seeded[5].id, "streaming", 89, isPlayoff = true, playoffRoundLabel = "Quarterfinal 4")
-                }
-                games
-            }
-            2 -> {
-                val prevWinners = existingGames.filter { it.week == roundWeek - 1 && it.isPlayoff && it.played }
-                    .mapNotNull { g ->
-                        val b = g.boxScore ?: return@mapNotNull null
-                        if (b.homeScore >= b.awayScore) g.homeId else g.awayId
-                    }
-                val games = mutableListOf<ScheduledGame>()
-                if (prevWinners.size >= 4) {
-                    games += ScheduledGame("po_cf_1", roundWeek, prevWinners[0], prevWinners[1], "primeTime", 95, isPlayoff = true, playoffRoundLabel = "Semifinal 1")
-                    games += ScheduledGame("po_cf_2", roundWeek, prevWinners[2], prevWinners[3], "primeTime", 95, isPlayoff = true, playoffRoundLabel = "Semifinal 2")
-                }
-                games
-            }
-            else -> {
-                val confWinners = existingGames.filter { it.week == roundWeek - 1 && it.isPlayoff && it.played }
-                    .mapNotNull { g ->
-                        val b = g.boxScore ?: return@mapNotNull null
-                        if (b.homeScore >= b.awayScore) g.homeId else g.awayId
-                    }
-                if (confWinners.size >= 2) {
-                    listOf(
-                        ScheduledGame("po_final", roundWeek, confWinners[0], confWinners[1], "primeTime", 99, isPlayoff = true, playoffRoundLabel = "World Championship")
-                    )
-                } else emptyList()
-            }
-        }
     }
 
     private fun processOffseasonRollover(state: LeagueState, rng: Random): LeagueState {
@@ -407,7 +569,7 @@ object SimEngine {
             )
         }
 
-        // 3. Check season records & induct Hall of Fame
+        // 3. Check season records, milestones, age curves (19-23 growth, 24-29 peak, 30+ decline) & Hall of Fame
         val topSeasonPlayer = state.players.maxByOrNull { it.currentPrimaryStat }
         val prevSeasonRec = updatedRecords["season_1"]?.value ?: 0
         if (topSeasonPlayer != null && topSeasonPlayer.currentPrimaryStat > prevSeasonRec) {
@@ -422,11 +584,15 @@ object SimEngine {
             )
         }
 
+        val seasonChampTeamId = state.championsHistory.firstOrNull { it.year == state.year }?.teamId
+        val teamsById = state.teams.associateBy { it.id }
+
         var nextPlayerIdCounter = state.players.size + state.seasonsCompleted * 40 + 500
         val nextPlayers = mutableListOf<Player>()
         for (p in state.players) {
             if (p.bannedForLife) continue
-            val teamAbbr = state.teams.find { it.id == p.teamId }?.abbreviation ?: "PRO"
+            val team = teamsById[p.teamId]
+            val teamAbbr = team?.abbreviation ?: "PRO"
             val log = PlayerSeasonLog(
                 year = state.year,
                 teamAbbr = teamAbbr,
@@ -435,10 +601,21 @@ object SimEngine {
                 secondaryStat = p.currentSecondaryStat,
                 tertiaryStat = p.currentTertiaryStat
             )
+            val newMilestones = p.milestones.toMutableList()
+            if (p.teamId == seasonChampTeamId) {
+                newMilestones += "${state.year} Champion ($teamAbbr)"
+            }
+            if (topSeasonPlayer?.id == p.id && p.currentPrimaryStat > 0) {
+                newMilestones += "${state.year} ${sportMeta.leaderLabel1} Leader"
+            }
+            val totalLogs = p.seasonLogs.size + 1
+            if (totalLogs == 5) newMilestones += "5-Year Pro Veteran"
+            if (totalLogs == 10) newMilestones += "10-Year Ironman"
+
             val newAge = p.age + 1
-            val retires = newAge >= 38 || (newAge >= 35 && rng.nextFloat() < 0.4f)
+            val retires = newAge >= 38 || (newAge >= 34 && rng.nextFloat() < 0.35f)
             if (retires) {
-                if (p.rating >= 86 || p.isGenerational) {
+                if (p.rating >= 85 || p.isGenerational || newMilestones.size >= 2) {
                     hof.add(
                         0,
                         HallOfFameEntry(
@@ -448,32 +625,34 @@ object SimEngine {
                             inductedYear = nextYear,
                             primaryTeamAbbr = teamAbbr,
                             careerPeakRating = p.rating,
-                            careerHighlight = "${p.seasonLogs.size + 1} Pro Seasons • ${if (p.isGenerational) "Generational Icon" else "All-League Star"}"
+                            careerHighlight = "$totalLogs Pro Seasons • ${newMilestones.distinct().take(2).joinToString(", ").ifEmpty { if (p.isGenerational) "Generational Icon" else "All-League Star" }}"
                         )
                     )
                     news.add(0, NewsItem("n_hof_${p.id}", nextYear, 1, "HOF", "${p.name} ($teamAbbr) inducted into the Hall of Fame!"))
                 }
-                // Draft replacement rookie
+                // Draft replacement rookie (age 19-21)
                 nextPlayers += LeagueGenerator.generatePlayer(
                     id = "pl_${nextPlayerIdCounter++}",
                     teamId = p.teamId,
                     position = p.position,
-                    rating = rng.nextInt(70, 86),
-                    isGenerational = rng.nextFloat() < 0.08f,
+                    rating = rng.nextInt(70, 85),
+                    isGenerational = false,
                     playerMakeup = state.playerMakeup,
                     currentYear = nextYear,
                     rng = rng
-                )
+                ).copy(age = rng.nextInt(19, 22), draftYear = nextYear)
             } else {
+                val devBonus = if (team?.headCoach?.scheme == "Player Developer" && newAge <= 23) 1 else 0
                 val progression = when {
-                    newAge <= 25 -> rng.nextInt(0, 4)
-                    newAge <= 30 -> rng.nextInt(-1, 2)
-                    else -> rng.nextInt(-4, 0)
+                    newAge in 19..23 -> rng.nextInt(1, 5) + devBonus // 19-23 growth
+                    newAge in 24..29 -> rng.nextInt(-1, 3)            // 24-29 peak
+                    else -> rng.nextInt(-4, 0)                        // 30+ decline
                 }
                 nextPlayers += p.copy(
                     age = newAge,
                     rating = (p.rating + progression).coerceIn(62, 99),
                     seasonLogs = (p.seasonLogs + log).takeLast(12),
+                    milestones = newMilestones.distinct().takeLast(10),
                     currentPrimaryStat = 0,
                     currentSecondaryStat = 0,
                     currentTertiaryStat = 0,
@@ -483,9 +662,58 @@ object SimEngine {
             }
         }
 
-        // 4. Reset teams & compress regular season box scores (note: fresh schedule generated, while notable playoff/record/scandal games could be summarized in news)
+        // 18% Wonderkid Draft Spawn -> +15 game hypeScore & Tank-a-Thon Draft Lottery Vote
+        var wonderkidCrisis: ActiveCrisis? = null
+        if (rng.nextDouble() < 0.18 && state.teams.isNotEmpty()) {
+            val lotteryClub = state.teams
+                .filter { !(state.alignment.expansionLotteryBan && it.stadiumStatus == "Expansion_Temp") }
+                .minByOrNull { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
+                ?: state.teams.minByOrNull { it.wins }!!
+            val wk = LeagueGenerator.generatePlayer(
+                id = "pl_wk_${nextYear}_${nextPlayerIdCounter++}",
+                teamId = lotteryClub.id,
+                position = sportMeta.positions.first(),
+                rating = rng.nextInt(89, 95),
+                isGenerational = true,
+                playerMakeup = state.playerMakeup,
+                currentYear = nextYear,
+                rng = rng,
+                slotIndex = 0
+            ).copy(
+                age = 19,
+                draftYear = nextYear,
+                draftPick = 1,
+                milestones = listOf("$nextYear #1 Wonderkid")
+            )
+            nextPlayers += wk
+            news.add(0, NewsItem("n_wk_$nextYear", nextYear, 1, "GAME", "WONDERKID ARRIVES: ${wk.name} (${wk.rating} OVR) drafted #1 by ${lotteryClub.city} (+15 Hype)!"))
+            wonderkidCrisis = com.example.data.TalentRivalCrisisBuilders.buildTankAThonCrisis(
+                year = nextYear,
+                wonderkidName = wk.name,
+                teamAbbr = lotteryClub.abbreviation
+            )
+        }
+
+        // 4. Reset teams, age stadiums, roll naming rights, and compress regular season box scores
         val resetTeams = state.teams.map { t ->
-            t.copy(wins = 0, losses = 0, ties = 0, pointsFor = 0, pointsAgainst = 0, fatigue = 0, cinderellaBuffWeeks = 0)
+            val nextNr = t.namingRights?.let { nr ->
+                if (nr.yearsRemaining <= 1) null else nr.copy(yearsRemaining = nr.yearsRemaining - 1)
+            }
+            val nextAge = t.stadiumAge + 1
+            val nextCond = (t.stadiumCondition - rng.nextInt(1, 4)).coerceIn(20, 100)
+            t.copy(
+                wins = 0,
+                losses = 0,
+                ties = 0,
+                pointsFor = 0,
+                pointsAgainst = 0,
+                fatigue = 0,
+                cinderellaBuffWeeks = 0,
+                stadiumAge = nextAge,
+                stadiumCondition = nextCond,
+                stadiumStatus = if (nextAge > 25 && t.stadiumStatus != "Shared") "Aging" else t.stadiumStatus,
+                namingRights = nextNr
+            )
         }
 
         val freshSchedule = ScheduleEngine.generateRegularSchedule(
@@ -570,6 +798,26 @@ object SimEngine {
             } + state.notableArchiveGames
             ).distinctBy { it.id }.take(80)
 
+        // Build Offseason Rules Committee votes for active sponsors with ruleDemandId
+        val activeSponsorList = listOfNotNull(
+            state.leagueSponsors.apparel,
+            state.leagueSponsors.beverage,
+            state.leagueSponsors.tech,
+            state.leagueSponsors.betting
+        )
+        val ruleVotes = activeSponsorList.mapNotNull { sp ->
+            val rid = sp.ruleDemandId ?: return@mapNotNull null
+            PendingRuleVote(
+                ruleId = rid,
+                sponsorId = sp.id,
+                sponsorBrandName = sp.brandName,
+                category = sp.category,
+                annualValueMillions = sp.annualValueMillions
+            )
+        }
+
+        val freshSatiricalSponsors = com.example.data.SatiricalBrandGenerator.generateSponsorSlate(rng)
+
         return state.copy(
             year = nextYear,
             week = 1,
@@ -584,11 +832,20 @@ object SimEngine {
             teams = resetTeams,
             players = nextPlayers,
             schedule = freshSchedule,
-            activeCrisis = lockoutCrisis,
+            activeCrisis = lockoutCrisis ?: wonderkidCrisis,
             newsTicker = news.take(40),
             hallOfFame = hof,
             recordBook = updatedRecords,
-            notableArchiveGames = compressedNotable
+            notableArchiveGames = compressedNotable,
+            prActionUsageThisSeason = emptyMap(),
+            pendingRuleVotes = ruleVotes,
+            availableSatiricalSponsors = freshSatiricalSponsors,
+            openMarketPool = com.example.data.WorldMarkets.refreshOpenMarketPool(resetTeams, rng),
+            tradeProposals = emptyList(),
+            tradeRumors = emptyList(),
+            finalsHostCity = null,
+            finalsSeriesSummary = null,
+            offseasonWizard = OffseasonWizardState(active = false)
         )
     }
 
@@ -610,8 +867,42 @@ object SimEngine {
         var teams = state.teams
         var players = state.players
         var schedule = state.schedule
+        var insurance = state.leagueInsurance
         var firedReason = state.firedReason
+        var finalsHostCity = state.finalsHostCity
+        var globalTz = state.globalBroadcastTimezone
+        var lastFinalsAuctionYear = state.lastFinalsAuctionYear
+        var lastGlobalTzYear = state.lastGlobalTimezoneYear
         val news = state.newsTicker.toMutableList()
+
+        // Automatic Insurance Reimbursement on covered disaster / lockout / injury / blackout payouts
+        val coveredTypes = setOf(
+            "catastrophe_claim",
+            "cba_lockout",
+            "stadium_ultimatum",
+            "cable_blackout",
+            "uninsurable_superstar",
+            "tv_collapse"
+        )
+        if (option.cashDelta < 0.0 && crisis.type in coveredTypes && insurance.tier != "none") {
+            val reimbursementPct = if (insurance.tier == "comprehensive") 0.85 else 0.50
+            val reimbursed = (((-option.cashDelta) * reimbursementPct) * 10.0).roundToInt() / 10.0
+            if (reimbursed > 0.0) {
+                cash = ((cash + reimbursed) * 10.0).roundToInt() / 10.0
+                val nextPremium = SportsConfig.insurancePremiumForTier(insurance.tier, 3)
+                insurance = insurance.copy(rateHikeYears = 3, annualPremium = nextPremium)
+                news.add(
+                    0,
+                    NewsItem(
+                        id = "n_ins_${crisis.id}",
+                        year = state.year,
+                        week = state.week,
+                        category = "BUSINESS",
+                        headline = "INSURANCE CLAIM PAID: +$${reimbursed}M reimbursed (${insurance.tier.uppercase()}); +40% rate hike active for 3 yrs."
+                    )
+                )
+            }
+        }
 
         when {
             option.specialEffect == "confidence_gamble" -> {
@@ -625,6 +916,9 @@ object SimEngine {
             }
             option.specialEffect == "suspend_player" -> {
                 players = players.map { if (it.id == crisis.affectedPlayerId) it.copy(injuryWeeks = 8) else it }
+            }
+            option.specialEffect == "load_manage_player" -> {
+                players = players.map { if (it.id == crisis.affectedPlayerId) it.copy(injuryWeeks = 2) else it }
             }
             option.specialEffect == "ban_and_drop_betting" -> {
                 players = players.map { if (it.id == crisis.affectedPlayerId) it.copy(bannedForLife = true) else it }
@@ -648,7 +942,7 @@ object SimEngine {
                 }
             }
             option.specialEffect == "team_dtc_tv" -> {
-                teams = teams.map { if (it.id == crisis.affectedTeamId) it.copy(localTvModel = "Direct_To_Consumer") else it }
+                teams = teams.map { if (it.id == crisis.affectedTeamId) it.copy(localTvModel = "Direct_To_Consumer", metroPoolSplit = false) else it }
             }
             option.specialEffect == "team_pooled_tv" -> {
                 teams = teams.map { if (it.id == crisis.affectedTeamId) it.copy(localTvModel = "League_Pooled") else it }
@@ -660,6 +954,48 @@ object SimEngine {
                 val city = option.specialEffect.removePrefix("promise_city:")
                 alignment = alignment.copy(promisedExpansionCity = city)
             }
+            option.specialEffect.startsWith("approve_flex:") -> {
+                val parts = option.specialEffect.removePrefix("approve_flex:").split(":")
+                val hotId = parts.getOrNull(0)
+                val lowId = parts.getOrNull(1)
+                val flexedTeamIds = mutableSetOf<String>()
+                schedule = schedule.map { g ->
+                    when (g.id) {
+                        hotId -> {
+                            flexedTeamIds.add(g.homeId)
+                            flexedTeamIds.add(g.awayId)
+                            g.copy(broadcastSlot = "primeTime", hypeScore = (g.hypeScore + 6).coerceAtMost(99))
+                        }
+                        lowId -> g.copy(broadcastSlot = "regional")
+                        else -> g
+                    }
+                }
+                teams = teams.map { t ->
+                    if (t.id in flexedTeamIds) t.copy(fatigue = (t.fatigue + 10).coerceAtMost(40)) else t
+                }
+            }
+            option.specialEffect.startsWith("stadium_public:") ||
+                option.specialEffect.startsWith("stadium_private:") ||
+                option.specialEffect.startsWith("stadium_subsidy:") ||
+                option.specialEffect.startsWith("stadium_relocation_auction:") -> {
+                val tid = option.specialEffect.substringAfter(":")
+                teams = teams.map { t ->
+                    if (t.id == tid) t.copy(stadiumAge = 0, stadiumCondition = 100, stadiumStatus = "Modern") else t
+                }
+            }
+            option.specialEffect.startsWith("clear_naming_rights:") -> {
+                val tid = option.specialEffect.substringAfter(":")
+                teams = teams.map { if (it.id == tid) it.copy(namingRights = null) else it }
+            }
+            option.specialEffect.startsWith("civic_naming_fallback:") -> {
+                val tid = option.specialEffect.substringAfter(":")
+                teams = teams.map { t ->
+                    if (t.id == tid) {
+                        val fallback = com.example.data.SatiricalBrandGenerator.generateNamingRightsCatalog(t.city).first()
+                        t.copy(namingRights = fallback)
+                    } else t
+                }
+            }
             option.specialEffect == "resolve_cba_cap_up" -> {
                 salaryCap = (salaryCap * 1.12).roundToInt().toDouble()
                 cbaYears = 5
@@ -670,10 +1006,98 @@ object SimEngine {
                 lockout = lockout.copy(active = false, stage = 0)
             }
             option.specialEffect == "escalate_lockout" -> {
-                val step = if (state.archetype == "diplomat") 1 else 1
-                lockout = lockout.copy(active = true, stage = (lockout.stage + step).coerceAtMost(3))
+                lockout = lockout.copy(active = true, stage = (lockout.stage + 1).coerceAtMost(3))
+            }
+            option.specialEffect == "all_star_east_west" ||
+                option.specialEffect == "all_star_usa_world" ||
+                option.specialEffect == "all_star_elam_target" -> {
+                val fmtLabel = when (option.specialEffect) {
+                    "all_star_usa_world" -> "USA vs. World"
+                    "all_star_elam_target" -> "Elam Target Score"
+                    else -> "East vs. West"
+                }
+                val mvpStar = players.filter { !it.bannedForLife && it.id !in rival.poachedPlayers }
+                    .maxByOrNull { it.rating * 10 + it.currentPrimaryStat }
+                if (mvpStar != null) {
+                    players = players.map {
+                        if (it.id == mvpStar.id) {
+                            it.copy(milestones = (it.milestones + "${state.year} All-Star MVP ($fmtLabel)").distinct())
+                        } else it
+                    }
+                    news.add(0, NewsItem("n_as_${state.year}", state.year, state.week, "GAME", "ALL-STAR WEEKEND ($fmtLabel): ${mvpStar.name} captures All-Star MVP!"))
+                }
+            }
+            option.specialEffect == "flight_risk_intervene" -> {
+                players = players.map {
+                    if (it.id == crisis.affectedPlayerId) {
+                        it.copy(morale = 72, flightRiskWeeks = 0, grievanceTag = null)
+                    } else it
+                }
+            }
+            option.specialEffect == "flight_risk_defect" -> {
+                val pid = crisis.affectedPlayerId
+                if (pid != null) {
+                    players = players.map { if (it.id == pid) it.copy(flightRiskWeeks = 0) else it }
+                    rival = rival.copy(
+                        hype = (rival.hype + 20).coerceAtMost(100),
+                        poachedPlayers = (rival.poachedPlayers + pid).distinct()
+                    )
+                }
+            }
+            option.specialEffect == "tankathon_lottery_reform" -> {
+                alignment = alignment.copy(expansionLotteryBan = true)
+            }
+            option.specialEffect == "rule_loophole_codify" -> {
+                if ("pace_clock" !in alignment.leagueRules) {
+                    alignment = alignment.copy(leagueRules = alignment.leagueRules + "pace_clock")
+                }
+            }
+            option.specialEffect == "coaching_scandal_suspend" -> {
+                val tid = crisis.affectedTeamId
+                val rngCoach = Random(System.currentTimeMillis())
+                teams = teams.map { t ->
+                    if (t.id == tid) {
+                        t.copy(
+                            headCoach = HeadCoach(
+                                name = "${com.example.data.NamePools.coachFirstNames.random(rngCoach)} ${com.example.data.NamePools.coachLastNames.random(rngCoach)}",
+                                scheme = "Player Developer"
+                            )
+                        )
+                    } else t
+                }
+            }
+            option.specialEffect == "unify_rules_yes" -> {
+                val unified = alignment.conferenceRules.values.flatten().distinct()
+                val newConfRules = alignment.conferences.associateWith { emptyList<String>() }
+                alignment = alignment.copy(
+                    leagueRules = (alignment.leagueRules + unified).distinct(),
+                    conferenceRules = newConfRules
+                )
+            }
+            option.specialEffect.startsWith("finals_host:") -> {
+                finalsHostCity = option.specialEffect.removePrefix("finals_host:")
+                lastFinalsAuctionYear = state.year
+            }
+            option.specialEffect.startsWith("global_tz:") -> {
+                globalTz = option.specialEffect.removePrefix("global_tz:")
+                lastGlobalTzYear = state.year
+            }
+            option.specialEffect == "border_delay_fatigue" -> {
+                val tid = crisis.affectedTeamId
+                teams = teams.map { t ->
+                    if (t.id == tid) t.copy(fatigue = (t.fatigue + 4).coerceAtMost(40)) else t
+                }
             }
         }
+
+        val nextAllStarFormat = when (option.specialEffect) {
+            "all_star_east_west" -> "east_west"
+            "all_star_usa_world" -> "usa_world"
+            "all_star_elam_target" -> "elam_target"
+            else -> state.allStarFormat
+        }
+        val nextLastAllStarYear = if (crisis.type == "all_star_weekend") state.year else state.lastAllStarYear
+        val nextPeriodicUnification = if (option.specialEffect == "unify_rules_yes") false else state.periodicRuleUnificationActive
 
         news.add(0, NewsItem("n_res_${crisis.id}", state.year, state.week, "CRISIS", "RESOLVED: ${crisis.title} -> ${option.label}"))
 
@@ -681,6 +1105,7 @@ object SimEngine {
             leagueCash = cash,
             peakCash = maxOf(state.peakCash, cash),
             salaryCap = salaryCap,
+            leagueInsurance = insurance,
             smallMarketApproval = sm,
             bigMarketApproval = bm,
             unionHappiness = union,
@@ -695,6 +1120,13 @@ object SimEngine {
             teams = teams,
             players = players,
             schedule = schedule,
+            allStarFormat = nextAllStarFormat,
+            lastAllStarYear = nextLastAllStarYear,
+            periodicRuleUnificationActive = nextPeriodicUnification,
+            finalsHostCity = finalsHostCity,
+            globalBroadcastTimezone = globalTz,
+            lastFinalsAuctionYear = lastFinalsAuctionYear,
+            lastGlobalTimezoneYear = lastGlobalTzYear,
             activeCrisis = null,
             firedReason = firedReason,
             newsTicker = news.take(40)

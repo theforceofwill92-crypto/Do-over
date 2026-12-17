@@ -11,10 +11,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -25,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.engine.PostseasonEngine
 import com.example.engine.ScheduleEngine
 import com.example.model.LeagueState
 import com.example.model.ScheduledGame
@@ -42,11 +46,16 @@ fun DeskScreen(
     onOpenBoxScore: (ScheduledGame) -> Unit,
     onOpenTeamDetail: (Team) -> Unit,
     onOpenScheduleCustomizer: () -> Unit,
+    onOpenPrDrawer: () -> Unit,
+    onOpenTradeWire: () -> Unit,
+    onOpenBracketTrophy: () -> Unit,
+    onOpenMergerModal: () -> Unit,
+    onStartOffseasonWizard: () -> Unit,
     onGoToOffice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val regWeeks = SportsConfig.totalRegularWeeks(league.sport, league.alignment.byeWeeksPerTeam)
-    val maxPlayoffWeek = regWeeks + if (league.alignment.playoffPreset == "pennant_only") 1 else 3
+    val maxPlayoffWeek = PostseasonEngine.maxPlayoffWeekFor(league)
     val isOffseasonReady = league.week > maxPlayoffWeek || league.lockoutState.stage == 3
     val isPreSeason = league.week == 1 && league.schedule.none { it.played }
 
@@ -113,7 +122,7 @@ fun DeskScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = onSimWeek,
+                        onClick = if (isOffseasonReady) onStartOffseasonWizard else onSimWeek,
                         enabled = league.activeCrisis == null,
                         modifier = Modifier
                             .weight(1.3f)
@@ -128,7 +137,7 @@ fun DeskScreen(
                         Icon(Icons.Filled.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (isOffseasonReady) "ADVANCE OFFSEASON" else "SIM WEEK ${league.week}",
+                            text = if (isOffseasonReady) "10-STEP OFFSEASON" else "SIM WEEK ${league.week}",
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -166,10 +175,50 @@ fun DeskScreen(
                         Text("Pre-Season Schedule Customizer (Byes & Prime Locks)", style = MaterialTheme.typography.titleMedium)
                     }
                 }
+
+                val pendingTrades = league.tradeProposals.count { it.status == "PENDING" }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenTradeWire,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("open_trade_wire_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (pendingTrades > 0) BroadcastAmber else BroadcastSky
+                        )
+                    ) {
+                        Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (pendingTrades > 0) "Trade Wire ($pendingTrades)" else "Trade Wire (${league.tradeRumors.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenBracketTrophy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("open_bracket_trophy_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastEmerald)
+                    ) {
+                        Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Bracket & Rings (${league.championshipRings.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 
-        // Teams on Bye Strip
+        // Teams on Bye Strip or Postseason / World Bracket Status Card
         if (league.week <= regWeeks) {
             item {
                 TeamsOnByeStrip(
@@ -178,17 +227,77 @@ fun DeskScreen(
                     onOpenTeamDetail = onOpenTeamDetail
                 )
             }
+        } else {
+            item {
+                val isWorld = PostseasonEngine.isWorldBracketActive(league)
+                val finalsModeLabel = if (PostseasonEngine.usesBestOf7Finals(league)) {
+                    if (isWorld) "2-3-2 Best-of-7" else "Best-of-7 (2-2-1-1-1)"
+                } else {
+                    if (isWorld && league.alignment.worldChampionshipFormat == "finalFour") "Host-City Final Four" else "Neutral-Site Super Bowl"
+                }
+                val tzLabel = when (league.globalBroadcastTimezone) {
+                    "na_prime" -> "NA Prime"
+                    "apac_dual" -> "APAC Dual Stream"
+                    else -> "Atlantic Balanced"
+                }
+                val hostLabel = league.finalsHostCity?.let { " • Host: $it" } ?: ""
+                val summaryLabel = league.finalsSeriesSummary?.let { " • Result: $it" } ?: ""
+                AlertCard(
+                    title = if (isWorld) "WORLD CHAMPIONSHIP BRACKET • $finalsModeLabel" else "POSTSEASON • $finalsModeLabel",
+                    body = "Bracket: ${league.alignment.playoffPreset.replace("_", " ").uppercase()}${if (isWorld) " • TV Window: $tzLabel" else ""}$hostLabel$summaryLabel",
+                    accent = BroadcastAmber,
+                    onClick = onGoToOffice
+                )
+            }
         }
 
-        // Stakeholder Pulse Grid
+        // Stakeholder Pulse Grid + PR Damage Control button
         item {
-            ApprovalMetersGrid(league = league)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ApprovalMetersGrid(league = league)
+                val prUrgent = league.fanSentiment < 40
+                OutlinedButton(
+                    onClick = onOpenPrDrawer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_pr_drawer_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (prUrgent) BroadcastRed else BroadcastSky
+                    )
+                ) {
+                    Icon(Icons.Filled.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (prUrgent) "OPEN PR DAMAGE CONTROL (FAN CRISIS)" else "PR Damage Control Drawer (5 Actions)",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            }
         }
 
-        // Active Alerts (Lockout, Rival League, Expansion Promise, Travel Warning)
-        if (league.lockoutState.active || league.rivalLeague.isActive || league.alignment.promisedExpansionCity != null || league.alignment.travelWarning != null) {
+        // Active Alerts (Boycott, Social Outrage, Lockout, Rival League, Expansion Promise, Travel Warning)
+        val hasFanCrisis = league.fanSentiment < 40
+        if (hasFanCrisis || league.lockoutState.active || league.rivalLeague.isActive || league.alignment.promisedExpansionCity != null || league.alignment.travelWarning != null) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (league.fanSentiment < 25) {
+                        val graceLeft = (2 - league.lowFanBoycottWeeks).coerceAtLeast(0)
+                        AlertCard(
+                            title = "FAN BOYCOTT (<25% SENTIMENT) — $graceLeft WK GRACE LEFT",
+                            body = "Attendance & TV cratering! Tap to launch PR Damage Control before forced resignation.",
+                            accent = BroadcastRed,
+                            onClick = onOpenPrDrawer
+                        )
+                    } else if (league.fanSentiment < 40) {
+                        AlertCard(
+                            title = "SOCIAL OUTRAGE ALERT (FANS ${league.fanSentiment}%)",
+                            body = "Supporters are furious online. Tap to open PR Damage Control before a Boycott starts.",
+                            accent = BroadcastAmber,
+                            onClick = onOpenPrDrawer
+                        )
+                    }
                     if (league.lockoutState.active) {
                         AlertCard(
                             title = "LOCKOUT ACTIVE — STAGE ${league.lockoutState.stage}",
@@ -198,11 +307,12 @@ fun DeskScreen(
                         )
                     }
                     if (league.rivalLeague.isActive) {
+                        val lev = com.example.engine.MergerAndExpansionEngine.calculateRivalLeverage(league)
                         AlertCard(
-                            title = "RIVAL THREAT: ${league.rivalLeague.name.uppercase()}",
-                            body = "Rival Hype: ${league.rivalLeague.hype}% • War Chest: $${league.rivalLeague.capital.toInt()}M • Poached: ${league.rivalLeague.poachedPlayers.size}",
+                            title = "RIVAL THREAT: ${league.rivalLeague.name.uppercase()} (LEV $lev)",
+                            body = "Hype: ${league.rivalLeague.hype}% • War Chest: $${league.rivalLeague.capital.toInt()}M • Poached: ${league.rivalLeague.poachedPlayers.size} • Tap to Propose Merger",
                             accent = BroadcastAmber,
-                            onClick = onGoToOffice
+                            onClick = onOpenMergerModal
                         )
                     }
                     if (league.alignment.travelWarning != null) {
@@ -465,6 +575,9 @@ fun MatchupCard(
                 color = if (game.isPlayoff || game.isLockedMatchup) BroadcastAmber else BroadcastSky
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!game.seriesScoreLabel.isNullOrBlank()) {
+                    BadgeTag(game.seriesScoreLabel, BroadcastEmerald)
+                }
                 if (game.isLockedMatchup) {
                     BadgeTag("LOCKED", BroadcastAmber)
                 }
