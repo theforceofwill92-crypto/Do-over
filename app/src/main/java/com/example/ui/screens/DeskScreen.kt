@@ -35,6 +35,7 @@ import com.example.model.ScheduledGame
 import com.example.model.SportsConfig
 import com.example.model.Team
 import com.example.ui.components.ApprovalMetersGrid
+import com.example.ui.components.LiveSportsTalkTicker
 import com.example.ui.components.TeamLogo
 import com.example.ui.theme.*
 
@@ -54,6 +55,7 @@ fun DeskScreen(
     onOpenDebugTester: () -> Unit,
     onOpenCbaSummit: () -> Unit,
     onGoToOffice: () -> Unit,
+    onAnnounceRetirement: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val regWeeks = SportsConfig.totalRegularWeeks(league.sport, league.alignment.byeWeeksPerTeam)
@@ -80,6 +82,23 @@ fun DeskScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Live Sports-Talk & Social Media Ticker
+        item {
+            LiveSportsTalkTicker(league = league)
+        }
+
+        // 30-Season Golden Gavel Retirement Banner
+        if (league.seasonsCompleted >= 30) {
+            item {
+                AlertCard(
+                    title = "30-SEASON LEGACY UNLOCKED • ANNOUNCE RETIREMENT",
+                    body = "Tap to choose your Successor (Mogul / Diplomat / Purist) and engrave your 0-1000 Legacy Score Plaque!",
+                    accent = BroadcastEmerald,
+                    onClick = onAnnounceRetirement
+                )
+            }
+        }
+
         // Simulation Action Bar
         item {
             Column(
@@ -227,7 +246,7 @@ fun DeskScreen(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary)
                 ) {
                     Text(
-                        text = "Debug Event Tester Drawer (10 Crises + CBA Summit)",
+                        text = "Debug Event Tester Drawer (24 Crises + CBA Summit)",
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1
                     )

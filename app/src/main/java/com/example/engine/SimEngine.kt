@@ -304,11 +304,12 @@ object SimEngine {
 
             // Injuries & recovery
             val safetyMod = if ("player_safety_protocol" in currentState.alignment.leagueRules) 0.7 else 1.0
+            val concussionMod = if (currentState.concussionProtocolActive) 0.7 else 1.0
             for (pIdx in playersList.indices) {
                 val p = playersList[pIdx]
                 if (p.injuryWeeks > 0) {
                     playersList[pIdx] = p.copy(injuryWeeks = p.injuryWeeks - 1)
-                } else if (!p.bannedForLife && rng.nextDouble() < 0.006 * safetyMod) {
+                } else if (!p.bannedForLife && rng.nextDouble() < 0.006 * safetyMod * concussionMod) {
                     playersList[pIdx] = p.copy(
                         injuryWeeks = rng.nextInt(1, 5),
                         careerInjuries = p.careerInjuries + 1
@@ -444,6 +445,12 @@ object SimEngine {
             championshipRings = ringsList,
             firedReason = firedReason
         )
+        if (intermediateState.firedReason == null) {
+            val midSeasonFired = EndgameEngine.evaluateMidSeasonFiringTriggers(intermediateState)
+            if (midSeasonFired != null) {
+                intermediateState = intermediateState.copy(firedReason = midSeasonFired)
+            }
+        }
 
         // Rival League growth & 1-week Flight Risk defection pipeline
         if (intermediateState.rivalLeague.isActive) {
@@ -525,9 +532,14 @@ object SimEngine {
                 if (batchAResult != null) {
                     intermediateState = batchAResult.first.copy(activeCrisis = batchAResult.second)
                 } else {
-                    val crisis = CrisisData.evaluateWeeklyCrisis(intermediateState, rng)
-                    if (crisis != null) {
-                        intermediateState = intermediateState.copy(activeCrisis = crisis)
+                    val batchBResult = com.example.data.CrisisBatchBCatalog.evaluateWeeklyBatchBCrisis(intermediateState, rng)
+                    if (batchBResult != null) {
+                        intermediateState = batchBResult.first.copy(activeCrisis = batchBResult.second)
+                    } else {
+                        val crisis = CrisisData.evaluateWeeklyCrisis(intermediateState, rng)
+                        if (crisis != null) {
+                            intermediateState = intermediateState.copy(activeCrisis = crisis)
+                        }
                     }
                 }
             }
@@ -558,27 +570,21 @@ object SimEngine {
         var cash = ((state.leagueCash - premium) * 10.0).roundToInt() / 10.0
         val nextRateHike = (state.leagueInsurance.rateHikeYears - 1).coerceAtLeast(0)
 
-        // Check Insolvency Firing at Offseason (< -25M)
-        if (cash < -25.0) {
-            return state.copy(
-                leagueCash = cash,
-                firedReason = "Insolvency: League treasury fell to $${cash}M (below -$25M threshold) at $nextYear offseason audit."
-            )
-        }
-
-        // 2. Lockout / CBA rollover
+        // Check all 5 Seasonal Firing Triggers (Owner Mutiny, Bankruptcy, Labor War, Conflict of Interest, Integrity Collapse)
         val nextCbaYears = (state.cbaYearsLeft - 1).coerceAtLeast(0)
         val canceledFull = state.lockoutState.stage == 3
         val nextConsecutiveCanceled = if (canceledFull) state.lockoutState.consecutiveCanceledSeasons + 1 else 0
-        if (nextConsecutiveCanceled >= 2) {
-            return state.copy(
-                lockoutState = state.lockoutState.copy(consecutiveCanceledSeasons = nextConsecutiveCanceled),
-                firedReason = "Labor Collapse: Two consecutive canceled seasons forced the owners to fire you."
-            )
+        val auditedState = state.copy(
+            leagueCash = cash,
+            lockoutState = state.lockoutState.copy(consecutiveCanceledSeasons = nextConsecutiveCanceled)
+        )
+        val seasonalFiring = EndgameEngine.evaluateSeasonFiringTriggers(auditedState)
+        if (seasonalFiring != null) {
+            return auditedState.copy(firedReason = seasonalFiring)
         }
 
         // 3. Check season records, milestones, age curves (19-23 growth, 24-29 peak, 30+ decline) & Hall of Fame
-        val topSeasonPlayer = state.players.maxByOrNull { it.currentPrimaryStat }
+        val topSeasonPlayer = state.players.filter { !it.pedTainted }.maxByOrNull { it.currentPrimaryStat }
         val prevSeasonRec = updatedRecords["season_1"]?.value ?: 0
         if (topSeasonPlayer != null && topSeasonPlayer.currentPrimaryStat > prevSeasonRec) {
             val abbr = state.teams.find { it.id == topSeasonPlayer.teamId }?.abbreviation ?: "PRO"
@@ -672,8 +678,9 @@ object SimEngine {
 
         // 18% Wonderkid Draft Spawn -> +15 game hypeScore & Tank-a-Thon Draft Lottery Vote
         var wonderkidCrisis: ActiveCrisis? = null
-        if (rng.nextDouble() < 0.18 && state.teams.isNotEmpty()) {
-            val lotteryClub = state.teams
+        val priorityTeam = state.disasterDraftPriorityTeamId?.let { pid -> state.teams.find { it.id == pid } }
+        if ((rng.nextDouble() < 0.18 || priorityTeam != null) && state.teams.isNotEmpty()) {
+            val lotteryClub = priorityTeam ?: state.teams
                 .filter { !(state.alignment.expansionLotteryBan && it.stadiumStatus == "Expansion_Temp") }
                 .minByOrNull { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
                 ?: state.teams.minByOrNull { it.wins }!!
@@ -811,6 +818,7 @@ object SimEngine {
             tradeRumors = emptyList(),
             finalsHostCity = null,
             finalsSeriesSummary = null,
+            disasterDraftPriorityTeamId = null,
             offseasonWizard = OffseasonWizardState(active = false)
         )
     }
@@ -1097,6 +1105,20 @@ object SimEngine {
             firedReason = firedReason,
             newsTicker = news.take(40)
         )
-        return CbaBargainingEngine.applyBatchAResolution(baseResolved, option, crisis)
+        val eventCategory = when {
+            crisis.eventKey in listOf("disaster_draft", "medical_emergency") -> "SOLEMN"
+            option.specialEffect in listOf("suspend_player", "ban_player_for_life", "ban_and_drop_betting") -> "SUSPENSION"
+            else -> "CRISIS"
+        }
+        val withTalk = SportsTalkTickerEngine.recordEvent(
+            baseResolved,
+            eventCategory,
+            "${crisis.title}: ${option.label}"
+        )
+        return if (com.example.data.CrisisBatchBCatalog.isBatchBKey(crisis.eventKey) || option.specialEffect.startsWith("batchb_")) {
+            CrisisBatchBEffects.applyBatchBResolution(withTalk, option, crisis)
+        } else {
+            CbaBargainingEngine.applyBatchAResolution(withTalk, option, crisis)
+        }
     }
 }

@@ -12,7 +12,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,8 +32,11 @@ import java.util.Locale
 fun BroadcastHeader(
     league: LeagueState,
     onOpenArchive: () -> Unit,
+    onOpenDevDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var headerTapCount by remember { mutableIntStateOf(0) }
+    var lastTapMs by remember { mutableLongStateOf(0L) }
     val sportMeta = SportsConfig.sports[league.sport]
     val regWeeks = SportsConfig.totalRegularWeeks(league.sport, league.alignment.byeWeeksPerTeam)
     val phaseLabel = when {
@@ -63,7 +66,20 @@ fun BroadcastHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable {
+                        val now = System.currentTimeMillis()
+                        headerTapCount = if (now - lastTapMs <= 2500L) headerTapCount + 1 else 1
+                        lastTapMs = now
+                        if (headerTapCount >= 5) {
+                            headerTapCount = 0
+                            onOpenDevDrawer()
+                        }
+                    }
+                    .testTag("league_header_5tap")
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier

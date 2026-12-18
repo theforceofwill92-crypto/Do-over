@@ -209,7 +209,12 @@ object LeagueGenerator {
             lockedMatchups = aligned.alignment.lockedMatchups,
             rng = rng
         )
-        return aligned.copy(schedule = schedule, newsTicker = initNews)
+        val initialTalk = SportsTalkTickerEngine.seedInitialFeed(
+            leagueName = leagueName.ifBlank { "Premier Pro League" },
+            sport = sport,
+            commishName = commissionerName.ifBlank { "Alex Vance" }
+        )
+        return aligned.copy(schedule = schedule, newsTicker = initNews, sportsTalkFeed = initialTalk)
     }
 
     fun generatePlayer(

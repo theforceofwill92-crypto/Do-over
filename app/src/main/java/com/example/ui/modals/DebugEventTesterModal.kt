@@ -18,12 +18,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.CrisisBatchACatalog
+import com.example.data.CrisisBatchBCatalog
 import com.example.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DebugEventTesterModal(
     onTriggerCbaSummit: () -> Unit,
+    onTriggerMergerModal: () -> Unit,
+    onSpawnGenerationalProspect: () -> Unit,
+    onMutateCash: (Double) -> Unit,
+    onBoostApprovals: (Int) -> Unit,
+    onTriggerOwnerMutiny: () -> Unit,
+    onTriggerConflict100: () -> Unit,
+    onTriggerIntegrityCollapse: () -> Unit,
+    onFastForwardSeason30: () -> Unit,
     onTriggerBatchACrisis: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -51,12 +60,94 @@ fun DebugEventTesterModal(
                     Icon(Icons.Filled.BugReport, contentDescription = null, tint = BroadcastAmber)
                     Spacer(Modifier.width(8.dp))
                     Column {
-                        Text("DEBUG EVENT TESTER DRAWER", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                        Text("Trigger CBA Summit or any 3-Act Crisis immediately", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Text("DEV & EVENT TESTER DRAWER", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                        Text("Trigger any of 24 Crises, CBA/Merger, Sandbox & Season 30", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "Close Debug Tester", tint = TextSecondary)
+                }
+            }
+
+            // Dev Sandbox & Endgame Tools
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BroadcastBg)
+                    .border(1.dp, BroadcastAmber.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("SANDBOX, ENDGAME & STATE MUTATIONS", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onTriggerMergerModal,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_trigger_merger_modal"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastSky)
+                    ) {
+                        Text("4-Outcome Merger", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = onSpawnGenerationalProspect,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_spawn_wonderkid"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastEmerald)
+                    ) {
+                        Text("Spawn 95 OVR Star", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { onMutateCash(50.0) },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_cash_plus"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastEmerald)
+                    ) {
+                        Text("+$50M Cash", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = { onMutateCash(-40.0) },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_cash_minus"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastRed)
+                    ) {
+                        Text("-$40M Cash", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = { onBoostApprovals(20) },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_approvals_boost"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastSky)
+                    ) {
+                        Text("+20% Meters", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onTriggerOwnerMutiny,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_owner_mutiny"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastRed)
+                    ) {
+                        Text("Owner Mutiny", maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = onTriggerConflict100,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_conflict_100"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastRed)
+                    ) {
+                        Text("Conflict 100%", maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = onTriggerIntegrityCollapse,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_integrity_collapse"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastRed)
+                    ) {
+                        Text("Integrity <15%", maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Button(
+                    onClick = onFastForwardSeason30,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("debug_fast_forward_s30"),
+                    colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = BroadcastBg)
+                ) {
+                    Text("Fast-Forward to Season 30 (Unlock Retirement)", style = MaterialTheme.typography.titleSmall)
                 }
             }
 
@@ -115,6 +206,37 @@ fun DebugEventTesterModal(
                             .height(48.dp)
                             .testTag("debug_trigger_${meta.key}"),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastAmber)
+                    ) {
+                        Text("TRIGGER")
+                    }
+                }
+            }
+
+            HorizontalDivider(color = BroadcastBorder)
+            Text("BATCH B • 14 BRANCHING 3-ACT CRISES", style = MaterialTheme.typography.labelMedium, color = BroadcastEmerald)
+
+            CrisisBatchBCatalog.allBatchBKeys.forEach { meta ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BroadcastSurfaceElevated)
+                        .border(1.dp, BroadcastBorder, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("${meta.title} (${meta.key})", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        Text(meta.category, style = MaterialTheme.typography.labelSmall, color = BroadcastEmerald)
+                        Text(meta.summary, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    OutlinedButton(
+                        onClick = { onTriggerBatchACrisis(meta.key) },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("debug_trigger_${meta.key}"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastEmerald)
                     ) {
                         Text("TRIGGER")
                     }

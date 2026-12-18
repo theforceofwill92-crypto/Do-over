@@ -103,7 +103,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
         topBar = {
             BroadcastHeader(
                 league = league,
-                onOpenArchive = { viewModel.setShowLegacyArchive(true) }
+                onOpenArchive = { viewModel.setShowLegacyArchive(true) },
+                onOpenDevDrawer = { viewModel.openDebugEventTester(true) }
             )
         },
         bottomBar = {
@@ -158,7 +159,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onStartOffseasonWizard = viewModel::startOffseasonWizard,
                     onOpenDebugTester = { viewModel.openDebugEventTester(true) },
                     onOpenCbaSummit = { viewModel.openCbaSummit(true) },
-                    onGoToOffice = { viewModel.selectTab(CommishTab.OFFICE) }
+                    onGoToOffice = { viewModel.selectTab(CommishTab.OFFICE) },
+                    onAnnounceRetirement = { viewModel.openRetirementModal(true) }
                 )
                 CommishTab.STANDINGS -> StandingsScreen(
                     league = league,
@@ -191,7 +193,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onOpenMultiExpansionModal = { viewModel.openMultiExpansionModal(true) },
                     onOpenMergerModal = { viewModel.openMergerModal(true) },
                     onRunAutoRealign = viewModel::runAutoRealignment,
-                    onRetireDynasty = { viewModel.archiveCurrentAndReset(isRetirement = true) }
+                    onRetireDynasty = { viewModel.openRetirementModal(true) },
+                    onOpenDevDrawer = { viewModel.openDebugEventTester(true) }
                 )
             }
         }
@@ -215,8 +218,25 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
         uiState.showDebugEventTester -> {
             DebugEventTesterModal(
                 onTriggerCbaSummit = { viewModel.openCbaSummit(true) },
+                onTriggerMergerModal = viewModel::debugOpenMergerModal,
+                onSpawnGenerationalProspect = viewModel::debugSpawnGenerationalProspect,
+                onMutateCash = viewModel::debugMutateCash,
+                onBoostApprovals = viewModel::debugBoostApprovals,
+                onTriggerOwnerMutiny = viewModel::debugTriggerOwnerMutiny,
+                onTriggerConflict100 = viewModel::debugTriggerConflict100,
+                onTriggerIntegrityCollapse = viewModel::debugTriggerIntegrityCollapse,
+                onFastForwardSeason30 = viewModel::debugFastForwardSeason30,
                 onTriggerBatchACrisis = viewModel::triggerDebugBatchACrisis,
                 onDismiss = { viewModel.openDebugEventTester(false) }
+            )
+        }
+        uiState.showRetirementModal -> {
+            RetirementModal(
+                league = league,
+                onConfirmRetirement = { successor ->
+                    viewModel.archiveCurrentAndReset(isRetirement = true, successorArchetype = successor)
+                },
+                onDismiss = { viewModel.openRetirementModal(false) }
             )
         }
         league.cbaSummit.active -> {

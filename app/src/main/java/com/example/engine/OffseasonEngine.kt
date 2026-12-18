@@ -27,23 +27,18 @@ object OffseasonEngine {
         if (state.offseasonWizard.active) return state
         val nextYear = state.year + 1
 
-        // 1. Insurance premium & insolvency check
+        // 1. Insurance premium & all 5 Board Firing Triggers
         val premium = SportsConfig.insurancePremiumForTier(state.leagueInsurance.tier, state.leagueInsurance.rateHikeYears)
         val cashAfterIns = ((state.leagueCash - premium) * 10.0).roundToInt() / 10.0
-        if (cashAfterIns < -25.0) {
-            return state.copy(
-                leagueCash = cashAfterIns,
-                firedReason = "Insolvency: League treasury fell to $${cashAfterIns}M (below -$25M threshold) at $nextYear offseason audit."
-            )
-        }
-
         val canceledFull = state.lockoutState.stage == 3
         val nextConsecutiveCanceled = if (canceledFull) state.lockoutState.consecutiveCanceledSeasons + 1 else 0
-        if (nextConsecutiveCanceled >= 2) {
-            return state.copy(
-                lockoutState = state.lockoutState.copy(consecutiveCanceledSeasons = nextConsecutiveCanceled),
-                firedReason = "Labor Collapse: Two consecutive canceled seasons forced the owners to fire you."
-            )
+        val audited = state.copy(
+            leagueCash = cashAfterIns,
+            lockoutState = state.lockoutState.copy(consecutiveCanceledSeasons = nextConsecutiveCanceled)
+        )
+        val seasonalFiring = EndgameEngine.evaluateSeasonFiringTriggers(audited)
+        if (seasonalFiring != null) {
+            return audited.copy(firedReason = seasonalFiring)
         }
 
         // Identify retiring/eligible HOF ballot candidates (age >= 33 and rating >= 82 or generational/decorated)
@@ -321,10 +316,11 @@ object OffseasonEngine {
         val nextPlayers = state.players.toMutableList()
         val news = state.newsTicker.toMutableList()
 
-        // 18% Generational Wonderkid Draft Spawn (respecting expansionLotteryBan)
+        // 18% Generational Wonderkid Draft Spawn (respecting disasterDraftPriorityTeamId & expansionLotteryBan)
         var wonderkidCrisis: ActiveCrisis? = null
-        if (rng.nextDouble() < 0.18 && state.teams.isNotEmpty()) {
-            val lotteryClub = state.teams
+        val priorityClub = state.disasterDraftPriorityTeamId?.let { pid -> state.teams.find { it.id == pid } }
+        if ((rng.nextDouble() < 0.18 || priorityClub != null) && state.teams.isNotEmpty()) {
+            val lotteryClub = priorityClub ?: state.teams
                 .filter { !(state.alignment.expansionLotteryBan && it.stadiumStatus == "Expansion_Temp") }
                 .minByOrNull { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
                 ?: state.teams.first()
@@ -410,6 +406,7 @@ object OffseasonEngine {
             tradeRumors = emptyList(),
             finalsHostCity = null,
             finalsSeriesSummary = null,
+            disasterDraftPriorityTeamId = null,
             offseasonWizard = OffseasonWizardState(active = false)
         )
     }

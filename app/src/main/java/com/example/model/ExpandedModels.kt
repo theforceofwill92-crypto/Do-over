@@ -74,3 +74,13 @@ data class CbaSummitState(
     val scheduleByeClause: Int = 0, // 0 = Standard 1 Bye, 1 = +1 Game & 2nd Bye Week, 2 = Reduced Load Slate
     val disciplineClause: Int = 1 // 0 = Commish Final Authority, 1 = Neutral Arbiter, 2 = Player Speech Shield
 )
+
+data class SportsTalkItem(
+    val id: String,
+    val category: String, // "TALK_RADIO" | "SOCIAL" | "PODCAST" | "SOLEMN"
+    val author: String,
+    val quote: String,
+    val week: Int,
+    val isSolemn: Boolean = false
+)
+

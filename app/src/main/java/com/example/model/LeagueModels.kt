@@ -77,7 +77,17 @@ data class LeagueState(
     val merchBoostActive: Boolean = false,
     val concessionsPenaltyActive: Boolean = false,
     val supermajorityRelocationRequired: Boolean = false,
-    val blacklistHostCities: List<String> = emptyList()
+    val blacklistHostCities: List<String> = emptyList(),
+    val sportsTalkFeed: List<SportsTalkItem> = emptyList(),
+    val solemnNewsMuted: Boolean = false,
+    val invisibleNettingMandated: Boolean = false,
+    val concussionProtocolActive: Boolean = false,
+    val centralReplayCenterActive: Boolean = false,
+    val secondApronTaxActive: Boolean = false,
+    val supermaxExceptionActive: Boolean = false,
+    val award65GameRuleActive: Boolean = false,
+    val disasterDraftPriorityTeamId: String? = null,
+    val retiredJerseyNumbers: List<String> = emptyList()
 )
 
 data class ExpansionDraftConfig(
@@ -245,7 +255,8 @@ data class PlayerSeasonLog(
     val primaryStat: Int,
     val secondaryStat: Int,
     val tertiaryStat: Int,
-    val mvpVotes: Int = 0
+    val mvpVotes: Int = 0,
+    val isTainted: Boolean = false
 )
 
 data class Player(
@@ -276,7 +287,8 @@ data class Player(
     val salaryMillions: Double = 0.0,
     val careerPrimaryStat: Int = 0,
     val careerSecondaryStat: Int = 0,
-    val careerTertiaryStat: Int = 0
+    val careerTertiaryStat: Int = 0,
+    val pedTainted: Boolean = false
 )
 
 data class PeriodSplit(
@@ -425,5 +437,7 @@ data class LegacyArchiveEntry(
     val finalCash: Double,
     val peakCash: Double,
     val endStatus: String, // "RETIRED" | "FIRED"
-    val reason: String
+    val reason: String,
+    val legacyScore: Int = 0,
+    val successorArchetype: String? = null
 )

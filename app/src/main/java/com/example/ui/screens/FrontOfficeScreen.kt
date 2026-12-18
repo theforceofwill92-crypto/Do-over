@@ -45,6 +45,7 @@ fun FrontOfficeScreen(
     onOpenMergerModal: () -> Unit,
     onRunAutoRealign: () -> Unit,
     onRetireDynasty: () -> Unit,
+    onOpenDevDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var section by remember { mutableStateOf("MEDIA") } // "MEDIA" | "LABOR" | "RULES"
@@ -57,14 +58,34 @@ fun FrontOfficeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("MEDIA" to "Media & Sponsors", "LABOR" to "CBA & Insurance", "RULES" to "Rules & Expansion").forEach { (id, label) ->
-                    FilterChip(
-                        selected = section == id,
-                        onClick = { section = id },
-                        label = { Text(label) },
-                        modifier = Modifier.height(48.dp)
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("MEDIA" to "Media & Sponsors", "LABOR" to "CBA & Insurance", "RULES" to "Rules & Expansion").forEach { (id, label) ->
+                        FilterChip(
+                            selected = section == id,
+                            onClick = { section = id },
+                            label = { Text(label) },
+                            modifier = Modifier.height(48.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                OutlinedButton(
+                    onClick = onOpenDevDrawer,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("dev_tools_button"),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary)
+                ) {
+                    Text("🛠️ Dev", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -238,16 +259,53 @@ fun FrontOfficeScreen(
                 }
 
                 item {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onRetireDynasty,
+                    val unlocked30 = league.seasonsCompleted >= 30
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("retire_dynasty_button"),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastAmber)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BroadcastSurface)
+                            .border(1.dp, if (unlocked30) BroadcastAmber else BroadcastBorder, RoundedCornerShape(12.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Retire & Archive Commissioner Legacy")
+                        Text(
+                            text = if (unlocked30) "30-SEASON GOLDEN GAVEL UNLOCKED" else "GOLDEN GAVEL RETIREMENT (${league.seasonsCompleted}/30 SEASONS)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (unlocked30) BroadcastAmber else TextSecondary
+                        )
+                        Text(
+                            text = if (unlocked30) {
+                                "Your historic 30-season tenure qualifies for the full Successor Ceremony and Hall of Commissioners Legacy Plaque."
+                            } else {
+                                "Complete 30 seasons to unlock the official Retirement & Successor Ceremony (or step down early below)."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        if (unlocked30) {
+                            Button(
+                                onClick = onRetireDynasty,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("announce_retirement_button"),
+                                colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = BroadcastBg)
+                            ) {
+                                Text("Announce Retirement & Choose Successor", style = MaterialTheme.typography.titleMedium)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onRetireDynasty,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("retire_dynasty_button"),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastAmber)
+                            ) {
+                                Text("Retire Early & Archive Commissioner Legacy")
+                            }
+                        }
                     }
                 }
             }

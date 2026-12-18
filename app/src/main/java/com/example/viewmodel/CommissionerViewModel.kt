@@ -44,6 +44,7 @@ data class CommissionerUiState(
     val showTradeWire: Boolean = false,
     val showBracketTrophy: Boolean = false,
     val showDebugEventTester: Boolean = false,
+    val showRetirementModal: Boolean = false,
     val statusMessage: String? = null
 )
 
@@ -180,13 +181,77 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun triggerDebugBatchACrisis(key: String) {
         val current = _uiState.value.activeLeague ?: return
-        val (prepared, crisis) = com.example.data.CrisisBatchACatalog.triggerBatchACrisis(
-            key = key,
-            act = 1,
-            state = current
-        )
+        val (prepared, crisis) = if (com.example.data.CrisisBatchBCatalog.isBatchBKey(key)) {
+            com.example.data.CrisisBatchBCatalog.triggerBatchBCrisis(
+                key = key,
+                act = 1,
+                state = current
+            )
+        } else {
+            com.example.data.CrisisBatchACatalog.triggerBatchACrisis(
+                key = key,
+                act = 1,
+                state = current
+            )
+        }
         _uiState.update { it.copy(showDebugEventTester = false) }
         commitLeague(prepared.copy(activeCrisis = crisis), "Triggered $key (Act 1 of ${crisis.totalActs})")
+    }
+
+    fun openRetirementModal(show: Boolean) {
+        _uiState.update { it.copy(showRetirementModal = show) }
+    }
+
+    fun debugOpenMergerModal() {
+        val current = _uiState.value.activeLeague ?: return
+        val prepped = com.example.engine.DebugToolsEngine.prepareMergerModalState(current)
+        _uiState.update { it.copy(showDebugEventTester = false, showMergerModal = true) }
+        commitLeague(prepped, "Rival League Merger Desk ready!")
+    }
+
+    fun debugSpawnGenerationalProspect() {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.DebugToolsEngine.spawnGenerationalProspect(current)
+        _uiState.update { it.copy(showDebugEventTester = false) }
+        commitLeague(next, "Spawned 95 OVR Generational Prospect!")
+    }
+
+    fun debugMutateCash(deltaMillions: Double) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.DebugToolsEngine.mutateCash(current, deltaMillions)
+        val sign = if (deltaMillions >= 0) "+" else ""
+        commitLeague(next, "Cash adjusted ($sign$${deltaMillions.toInt()}M)")
+    }
+
+    fun debugBoostApprovals(delta: Int) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.DebugToolsEngine.boostAllApprovals(current, delta)
+        commitLeague(next, "All stakeholder meters +$delta%!")
+    }
+
+    fun debugTriggerOwnerMutiny() {
+        val current = _uiState.value.activeLeague ?: return
+        _uiState.update { it.copy(showDebugEventTester = false) }
+        commitLeague(com.example.engine.DebugToolsEngine.triggerOwnerMutinyTest(current))
+    }
+
+    fun debugTriggerConflict100() {
+        val current = _uiState.value.activeLeague ?: return
+        _uiState.update { it.copy(showDebugEventTester = false) }
+        commitLeague(com.example.engine.DebugToolsEngine.triggerConflictOfInterestTest(current))
+    }
+
+    fun debugTriggerIntegrityCollapse() {
+        val current = _uiState.value.activeLeague ?: return
+        _uiState.update { it.copy(showDebugEventTester = false) }
+        commitLeague(com.example.engine.DebugToolsEngine.triggerIntegrityCollapseTest(current))
+    }
+
+    fun debugFastForwardSeason30() {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.DebugToolsEngine.fastForwardToSeason30(current)
+        _uiState.update { it.copy(showDebugEventTester = false) }
+        commitLeague(next, "Fast-forwarded to Season 30! Retirement unlocked.")
     }
 
     fun toggleSingleTableStandings() {
@@ -562,16 +627,21 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
                 "PR CAMPAIGN: ${action.title} boosted Fan Sentiment +$actualFanGain% (${(mult * 100).toInt()}% efficacy)."
             )
         ) + current.newsTicker
+        val withPr = current.copy(
+            leagueCash = ((current.leagueCash - action.costMillions) * 10.0).toInt() / 10.0,
+            fanSentiment = (current.fanSentiment + actualFanGain).coerceIn(0, 100),
+            sponsorTrust = (current.sponsorTrust + action.sponsorGain).coerceIn(0, 100),
+            unionHappiness = (current.unionHappiness + action.unionGain).coerceIn(0, 100),
+            tvHype = (current.tvHype + action.tvHypeGain).coerceIn(0, 100),
+            bigMarketApproval = (current.bigMarketApproval + action.bigMarketDelta).coerceIn(0, 100),
+            prActionUsageThisSeason = updatedUsage,
+            newsTicker = news.take(40)
+        )
         commitLeague(
-            current.copy(
-                leagueCash = ((current.leagueCash - action.costMillions) * 10.0).toInt() / 10.0,
-                fanSentiment = (current.fanSentiment + actualFanGain).coerceIn(0, 100),
-                sponsorTrust = (current.sponsorTrust + action.sponsorGain).coerceIn(0, 100),
-                unionHappiness = (current.unionHappiness + action.unionGain).coerceIn(0, 100),
-                tvHype = (current.tvHype + action.tvHypeGain).coerceIn(0, 100),
-                bigMarketApproval = (current.bigMarketApproval + action.bigMarketDelta).coerceIn(0, 100),
-                prActionUsageThisSeason = updatedUsage,
-                newsTicker = news.take(40)
+            com.example.engine.SportsTalkTickerEngine.recordEvent(
+                withPr,
+                "PR",
+                "${action.title} (+$actualFanGain% Fans)"
             ),
             "${action.title}: +$actualFanGain% Fans (-$${action.costMillions.toInt()}M)"
         )
@@ -603,13 +673,18 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         val news = listOf(
             NewsItem("n_rc_${System.currentTimeMillis()}", current.year, current.week, "BUSINESS", headline)
         ) + current.newsTicker
+        val withVote = current.copy(
+            alignment = current.alignment.copy(leagueRules = rules),
+            leagueSponsors = updatedSponsors,
+            pendingRuleVotes = remainingVotes,
+            sponsorTrust = (current.sponsorTrust + if (approved) 2 else -4).coerceIn(0, 100),
+            newsTicker = news.take(40)
+        )
         commitLeague(
-            current.copy(
-                alignment = current.alignment.copy(leagueRules = rules),
-                leagueSponsors = updatedSponsors,
-                pendingRuleVotes = remainingVotes,
-                sponsorTrust = (current.sponsorTrust + if (approved) 2 else -4).coerceIn(0, 100),
-                newsTicker = news.take(40)
+            com.example.engine.SportsTalkTickerEngine.recordEvent(
+                withVote,
+                "RULE",
+                if (approved) "Enacted $rName for ${vote.sponsorBrandName}" else "Rejected $rName (${vote.sponsorBrandName} slashed 50%)"
             ),
             if (approved) "Rule enacted for ${vote.sponsorBrandName}" else "${vote.sponsorBrandName} payout slashed 50%"
         )
@@ -747,11 +822,17 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         val news = listOf(
             NewsItem("n_rule_${System.currentTimeMillis()}", current.year, current.week, "BUSINESS", "${if (added) "Adopted" else "Repealed"} league rule: ${ruleMeta?.name ?: ruleId}")
         ) + current.newsTicker
+        val ruleLabel = ruleMeta?.name ?: ruleId
+        val withRule = current.copy(
+            alignment = current.alignment.copy(leagueRules = rules),
+            leagueSponsors = updatedSponsors,
+            newsTicker = news.take(40)
+        )
         commitLeague(
-            current.copy(
-                alignment = current.alignment.copy(leagueRules = rules),
-                leagueSponsors = updatedSponsors,
-                newsTicker = news.take(40)
+            com.example.engine.SportsTalkTickerEngine.recordEvent(
+                withRule,
+                "RULE",
+                "${if (added) "Adopted" else "Repealed"} $ruleLabel"
             )
         )
     }
@@ -989,8 +1070,12 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         commitLeague(current.copy(leagueCash = current.leagueCash + 25.0, teams = updated), "Franchise sold (+$25M).")
     }
 
-    fun archiveCurrentAndReset(isRetirement: Boolean) {
+    fun archiveCurrentAndReset(isRetirement: Boolean, successorArchetype: String? = null) {
         val current = _uiState.value.activeLeague ?: return
+        val score = com.example.engine.EndgameEngine.calculateLegacyScore(current, isFired = !isRetirement)
+        val successorNote = successorArchetype?.let {
+            " Successor: ${com.example.engine.EndgameEngine.successorLabel(it)}."
+        } ?: ""
         val entry = LegacyArchiveEntry(
             id = "leg_${System.currentTimeMillis()}",
             commissionerName = current.commissionerName,
@@ -1004,7 +1089,9 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             finalCash = current.leagueCash,
             peakCash = current.peakCash,
             endStatus = if (isRetirement) "RETIRED" else "FIRED",
-            reason = current.firedReason ?: "Stepped down honorably after ${current.seasonsCompleted} seasons."
+            reason = current.firedReason ?: "Stepped down honorably after ${current.seasonsCompleted} seasons.$successorNote",
+            legacyScore = score.finalScore,
+            successorArchetype = successorArchetype
         )
         viewModelScope.launch(Dispatchers.IO) {
             val updatedArchive = persistence.appendLegacyEntry(entry)
@@ -1016,6 +1103,8 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
                     selectedBoxScoreGame = null,
                     selectedTeamDetail = null,
                     selectedPlayerDetail = null,
+                    showRetirementModal = false,
+                    showDebugEventTester = false,
                     showLegacyArchive = true
                 )
             }

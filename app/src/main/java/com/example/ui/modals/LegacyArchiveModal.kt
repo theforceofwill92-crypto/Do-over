@@ -74,10 +74,11 @@ fun LegacyArchiveModal(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("${e.commissionerName} — ${e.leagueName}", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                            Text(e.endStatus, style = MaterialTheme.typography.labelSmall, color = statusColor)
+                            Text("${e.commissionerName} — ${e.leagueName}", style = MaterialTheme.typography.titleMedium, color = TextPrimary, modifier = Modifier.weight(1f))
+                            Text("${e.endStatus} • ${e.legacyScore}/1000", style = MaterialTheme.typography.labelSmall, color = statusColor)
                         }
                         Text(
                             text = "${e.sport.uppercase()} • ${e.yearsServed} yrs (ended ${e.finalYear}) • ${e.championshipsAwarded} Titles",
@@ -89,6 +90,13 @@ fun LegacyArchiveModal(
                             style = MaterialTheme.typography.labelSmall,
                             color = BroadcastSky
                         )
+                        if (!e.successorArchetype.isNullOrBlank()) {
+                            Text(
+                                text = "Successor Chosen: ${com.example.engine.EndgameEngine.successorLabel(e.successorArchetype)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BroadcastEmerald
+                            )
+                        }
                         Text(e.reason, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     }
                 }

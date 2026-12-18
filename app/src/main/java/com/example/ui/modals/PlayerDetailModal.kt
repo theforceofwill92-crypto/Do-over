@@ -106,6 +106,9 @@ fun PlayerDetailModal(
                 if (player.grievanceTag != null) {
                     Text("Active Grievance: ${player.grievanceTag}", style = MaterialTheme.typography.labelSmall, color = BroadcastSky)
                 }
+                if (player.pedTainted) {
+                    Text("INTEGRITY FLAG: [TAINTED*] PED Audit — Single-season record voided.", style = MaterialTheme.typography.labelSmall, color = BroadcastRed)
+                }
                 if (player.bannedForLife) {
                     Text("STATUS: BANNED FOR LIFE", style = MaterialTheme.typography.labelSmall, color = BroadcastRed)
                 } else if (player.injuryWeeks > 0) {
@@ -151,11 +154,16 @@ fun PlayerDetailModal(
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("${log.year} (${log.teamAbbr}) • ${log.gamesPlayed} GP", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                        val taintedTag = if (log.isTainted) " [TAINTED*]" else ""
+                        Text(
+                            "${log.year} (${log.teamAbbr}) • ${log.gamesPlayed} GP$taintedTag",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (log.isTainted) BroadcastRed else TextPrimary
+                        )
                         Text(
                             "${log.primaryStat} ${sportMeta.leaderLabel1} • ${log.secondaryStat} ${sportMeta.leaderLabel2}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = BroadcastAmber
+                            color = if (log.isTainted) BroadcastRed else BroadcastAmber
                         )
                     }
                 }

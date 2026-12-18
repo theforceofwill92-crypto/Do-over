@@ -171,7 +171,7 @@ object TradeEngine {
             )
         ) + state.newsTicker
 
-        return state.copy(
+        val approvedState = state.copy(
             teams = updatedTeams,
             players = updatedPlayers,
             tradeProposals = updatedProposals,
@@ -180,6 +180,11 @@ object TradeEngine {
             tvHype = (state.tvHype + if (proposal.isSuperteamBlockbuster) 5 else 2).coerceIn(0, 100),
             fanSentiment = (state.fanSentiment + 2).coerceIn(0, 100),
             newsTicker = news.take(40)
+        )
+        return SportsTalkTickerEngine.recordEvent(
+            approvedState,
+            "TRADE",
+            "${proposal.buyerTeamAbbr} acquire $movedNames from ${proposal.sellerTeamAbbr}"
         )
     }
 
@@ -202,13 +207,18 @@ object TradeEngine {
             )
         ) + state.newsTicker
 
-        return state.copy(
+        val vetoedState = state.copy(
             tradeProposals = updatedProposals,
             unionHappiness = (state.unionHappiness - 10).coerceIn(0, 100),
             smallMarketApproval = (state.smallMarketApproval - 10).coerceIn(0, 100),
             bigMarketApproval = (state.bigMarketApproval - 10).coerceIn(0, 100),
             tvHype = (state.tvHype + 4).coerceIn(0, 100),
             newsTicker = news.take(40)
+        )
+        return SportsTalkTickerEngine.recordEvent(
+            vetoedState,
+            "VETO",
+            "$movedNames to ${proposal.buyerTeamAbbr} vetoed for League Reasons"
         )
     }
 }
