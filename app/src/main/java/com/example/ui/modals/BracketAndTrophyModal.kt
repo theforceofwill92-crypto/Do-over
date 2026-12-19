@@ -99,6 +99,52 @@ fun BracketAndTrophyModal(
 
             when (tab) {
                 "BRACKET" -> {
+                    val hasOverseas = league.teams.map { it.continentBloc }.distinct().size > 1
+                    val modeLabel = when {
+                        hasOverseas -> "REGIONAL-TO-WORLD CHAMPIONSHIP"
+                        league.alignment.finalsFormat == "bestOf7" -> "BEST-OF-7 SERIES FORMAT"
+                        else -> "SINGLE-ELIMINATION NEUTRAL-SITE FINAL"
+                    }
+                    Surface(
+                        color = BroadcastSky.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().border(1.dp, BroadcastSky.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    ) {
+                        Text(
+                            text = "MODE: $modeLabel • ${league.alignment.playoffPreset.replace("_", " ").uppercase()}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BroadcastSky,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    val latestRing = league.championshipRings.lastOrNull()
+                    val latestChamp = league.championsHistory.lastOrNull()
+                    if (latestChamp != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BroadcastBg)
+                                .border(1.dp, BroadcastAmber, RoundedCornerShape(12.dp))
+                                .clickable { tab = "RINGS" }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (latestRing != null) {
+                                ChampionshipRingBadge(ring = latestRing, size = 56.dp)
+                            } else {
+                                Icon(Icons.Filled.EmojiEvents, contentDescription = "Champion Crowned", tint = BroadcastAmber, modifier = Modifier.size(40.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("CHAMPION CROWNED • ${latestChamp.year}", style = MaterialTheme.typography.labelSmall, color = BroadcastEmerald)
+                                Text("${latestChamp.teamName} (${latestChamp.teamAbbr})", style = MaterialTheme.typography.titleMedium, color = BroadcastAmber)
+                                Text("Def. ${latestChamp.runnerUpAbbr} (${latestChamp.finalsScore}) • Tap to open Rings Vault", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
+                        }
+                    }
+
                     if (playoffGames.isEmpty()) {
                         Column(
                             modifier = Modifier

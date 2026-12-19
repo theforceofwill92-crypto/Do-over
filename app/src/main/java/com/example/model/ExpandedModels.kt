@@ -48,7 +48,13 @@ data class TradeProposal(
     val sellerOutgoingSalary: Double,
     val rationale: String,
     val isSuperteamBlockbuster: Boolean,
-    val status: String = "PENDING" // "PENDING" | "APPROVED" | "VETOED"
+    val status: String = "PENDING", // "PENDING" | "APPROVED" | "VETOED"
+    val thirdTeamId: String? = null,
+    val thirdTeamAbbr: String? = null,
+    val thirdIncomingPlayers: List<TradeAssetSummary> = emptyList(),
+    val isThreeTeam: Boolean = false,
+    val summaryLines: List<String> = emptyList(),
+    val tradedDraftPicks: List<TradedPickAsset> = emptyList()
 )
 
 data class OffseasonWizardState(

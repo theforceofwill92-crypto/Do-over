@@ -111,42 +111,78 @@ class CbaAndCrisisBatchATest {
             assertTrue(act3.options.size in 2..3)
         }
 
-        // 1. Gambling Scandal injects inspectable boxScore anomaly & Act 3 prop-bet ban sets propBetsBanned
+        fun advanceToNextAct(startState: com.example.model.LeagueState, expectedKey: String, expectedAct: Int, rng: Random): com.example.model.LeagueState {
+            assertNull(startState.activeCrisis)
+            val pending = startState.pendingCrisisActs.find { it.eventKey == expectedKey && it.nextAct == expectedAct }
+            assertNotNull("Expected pending act $expectedAct for $expectedKey", pending)
+            assertTrue("Inter-act delay must be 1..2 weeks, was ${pending!!.weeksUntilDue}", pending.weeksUntilDue in 1..2)
+            var cur = startState
+            var waited = 0
+            while (waited < 4) {
+                cur = SimEngine.advanceWeek(cur, rng)
+                waited++
+                val ac = cur.activeCrisis
+                if (ac != null && ac.eventKey == expectedKey && ac.stage == expectedAct) {
+                    assertEquals(pending.weeksUntilDue, waited)
+                    return cur
+                } else if (ac != null) {
+                    cur = SimEngine.applyCrisisResolution(cur, ac.options.first(), rng)
+                }
+            }
+            throw AssertionError("Act $expectedAct for $expectedKey did not arrive within expected window")
+        }
+
+        // 1. Gambling Scandal injects inspectable boxScore anomaly & Act 3 prop-bet ban sets propBetsBanned (with 1-2 weeks between acts)
         val (gamblePrep, gambleAct1) = CrisisBatchACatalog.triggerBatchACrisis("gambling_scandal", 1, state, "", Random(15L))
         val flagged = gamblePrep.schedule.find { it.id == gambleAct1.affectedGameId }
         assertNotNull(flagged)
         assertTrue(flagged!!.isFlaggedScandal)
         assertNotNull(flagged.boxScore?.scandalAnomalyNote)
 
-        val g2 = SimEngine.applyCrisisResolution(gamblePrep.copy(activeCrisis = gambleAct1), gambleAct1.options[0])
+        val gWait2 = SimEngine.applyCrisisResolution(gamblePrep.copy(activeCrisis = gambleAct1), gambleAct1.options[0], Random(15L))
+        val g2 = advanceToNextAct(gWait2, "gambling_scandal", 2, Random(15L))
         assertEquals(2, g2.activeCrisis?.stage)
-        val g3 = SimEngine.applyCrisisResolution(g2, g2.activeCrisis!!.options[1])
+        val gWait3 = SimEngine.applyCrisisResolution(g2, g2.activeCrisis!!.options[1], Random(16L))
+        val g3 = advanceToNextAct(gWait3, "gambling_scandal", 3, Random(16L))
         assertEquals(3, g3.activeCrisis?.stage)
-        val gDone = SimEngine.applyCrisisResolution(g3, g3.activeCrisis!!.options[0]) // Ban player prop bets
+        val gDone = SimEngine.applyCrisisResolution(g3, g3.activeCrisis!!.options[0], Random(17L)) // Ban player prop bets
         assertNull(gDone.activeCrisis)
+        assertTrue(gDone.pendingCrisisActs.isEmpty())
         assertTrue(gDone.propBetsBanned)
 
-        // 2. Retaliation Powder Keg: Act 1 8-game ban prevents Act 2 and jumps straight to Act 3!
+        // 2. Retaliation Powder Keg: Act 1 8-game ban prevents Act 2 and schedules Act 3 1-2 weeks later!
         val (retPrep, retAct1) = CrisisBatchACatalog.triggerBatchACrisis("retaliation_powder_keg", 1, state, "", Random(21L))
-        val retAfterBan = SimEngine.applyCrisisResolution(retPrep.copy(activeCrisis = retAct1), retAct1.options[0])
+        val retWait = SimEngine.applyCrisisResolution(retPrep.copy(activeCrisis = retAct1), retAct1.options[0], Random(21L))
+        val retAfterBan = advanceToNextAct(retWait, "retaliation_powder_keg", 3, Random(21L))
         assertEquals(3, retAfterBan.activeCrisis?.stage)
 
         // 3. Scorched-Earth Podcast: Act 2 expedite waivers poaches player to Rival + Act 3 sets cinderellaBuffWeeks = 8
         val (podPrep, podAct1) = CrisisBatchACatalog.triggerBatchACrisis("scorched_earth_podcast", 1, state, "", Random(33L))
-        val pod2 = SimEngine.applyCrisisResolution(podPrep.copy(activeCrisis = podAct1), podAct1.options[0])
-        val pod3 = SimEngine.applyCrisisResolution(pod2, pod2.activeCrisis!!.options[0])
-        assertTrue(pod3.rivalLeague.isActive)
-        val podDone = SimEngine.applyCrisisResolution(pod3, pod3.activeCrisis!!.options[0])
+        val podWait2 = SimEngine.applyCrisisResolution(podPrep.copy(activeCrisis = podAct1), podAct1.options[0], Random(33L))
+        val pod2 = advanceToNextAct(podWait2, "scorched_earth_podcast", 2, Random(33L))
+        val podWait3 = SimEngine.applyCrisisResolution(pod2, pod2.activeCrisis!!.options[0], Random(34L))
+        assertTrue(podWait3.rivalLeague.isActive)
+        val pod3 = advanceToNextAct(podWait3, "scorched_earth_podcast", 3, Random(34L))
+        val podDone = SimEngine.applyCrisisResolution(pod3, pod3.activeCrisis!!.options[0], Random(35L))
         assertTrue(podDone.teams.any { it.cinderellaBuffWeeks == 8 })
 
-        // 4. League Receivership: Act 1 -$30M seizure (isLeagueOwned=true) -> Act 2 -> Act 3 sale clears isLeagueOwned
+        // 4. League Receivership: Act 1 -$30M seizure (isLeagueOwned=true) -> 1-2 wks -> Act 2 -> 1-2 wks -> Act 3 sale clears isLeagueOwned
         val (recvPrep, recvAct1) = CrisisBatchACatalog.triggerBatchACrisis("league_receivership", 1, state, "", Random(44L))
-        val recv2 = SimEngine.applyCrisisResolution(recvPrep.copy(activeCrisis = recvAct1), recvAct1.options[0])
-        assertTrue(recv2.teams.any { it.id == recvAct1.affectedTeamId && it.isLeagueOwned })
-        assertEquals(state.leagueCash - 30.0, recv2.leagueCash, 0.01)
-        val recv3 = SimEngine.applyCrisisResolution(recv2, recv2.activeCrisis!!.options[0])
+        val recvWait2 = SimEngine.applyCrisisResolution(recvPrep.copy(activeCrisis = recvAct1), recvAct1.options[0], Random(44L))
+        assertTrue(recvWait2.teams.any { it.id == recvAct1.affectedTeamId && it.isLeagueOwned })
+        assertEquals(state.leagueCash - 30.0, recvWait2.leagueCash, 0.01)
+        val recv2 = advanceToNextAct(recvWait2, "league_receivership", 2, Random(44L))
+        val recvWait3 = SimEngine.applyCrisisResolution(recv2, recv2.activeCrisis!!.options[0], Random(45L))
+        val recv3 = advanceToNextAct(recvWait3, "league_receivership", 3, Random(45L))
         assertEquals(3, recv3.activeCrisis?.options?.size)
-        val recvDone = SimEngine.applyCrisisResolution(recv3, recv3.activeCrisis!!.options[0])
+        val recvDone = SimEngine.applyCrisisResolution(recv3, recv3.activeCrisis!!.options[0], Random(46L))
         assertTrue(recvDone.teams.none { it.id == recvAct1.affectedTeamId && it.isLeagueOwned })
+
+        // 5. Verify both 1-week and 2-week inter-act delays occur across RNG seeds
+        val observedDelays = (1L..30L).map { s ->
+            val res = SimEngine.applyCrisisResolution(gamblePrep.copy(activeCrisis = gambleAct1), gambleAct1.options[0], Random(s))
+            res.pendingCrisisActs.first().weeksUntilDue
+        }.toSet()
+        assertEquals(setOf(1, 2), observedDelays)
     }
 }

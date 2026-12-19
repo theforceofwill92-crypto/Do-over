@@ -98,7 +98,12 @@ fun RetirementModal(
                     color = TextPrimary
                 )
                 Text(
-                    text = "Longevity ${score.longevityPts}/250 • Finance ${score.financePts}/200 • Harmony ${score.harmonyPts}/250 • Titles & Era ${score.championshipPts}/300",
+                    text = "Rank: ${score.rankTitle}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BroadcastAmber
+                )
+                Text(
+                    text = "Finance ${score.financePts}/250 • Rings/HoF ${score.championshipPts}/250 • Global ${score.expansionPts}/200 • Harmony ${score.harmonyPts}/200 • Tenure ${score.longevityPts}/100",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )

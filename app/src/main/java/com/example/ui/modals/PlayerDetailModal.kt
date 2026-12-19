@@ -7,15 +7,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.LeagueState
 import com.example.model.Player
 import com.example.model.SportsConfig
+import com.example.model.displayNameWithNickname
 import com.example.ui.components.TeamLogo
 import com.example.ui.theme.*
 
@@ -25,12 +28,15 @@ fun PlayerDetailModal(
     player: Player,
     league: LeagueState,
     onInterveneFlightRisk: (String) -> Unit,
+    onUpdatePlayerNickname: (String, String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val team = league.teams.find { it.id == player.teamId }
     val sportMeta = SportsConfig.sports[league.sport] ?: SportsConfig.sports.getValue("football")
     val isPoached = player.id in league.rivalLeague.poachedPlayers
+    var editingNickname by remember(player.id) { mutableStateOf(false) }
+    var nicknameInput by remember(player.id, player.nickname) { mutableStateOf(player.nickname.orEmpty()) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -61,11 +67,58 @@ fun PlayerDetailModal(
                             style = MaterialTheme.typography.labelMedium,
                             color = if (isPoached) BroadcastRed else BroadcastAmber
                         )
-                        Text(player.name, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = player.displayNameWithNickname(),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = TextPrimary,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            IconButton(
+                                onClick = { editingNickname = !editingNickname },
+                                modifier = Modifier.testTag("edit_player_nickname_btn")
+                            ) {
+                                Icon(
+                                    Icons.Filled.Edit,
+                                    contentDescription = "Edit Player Nickname",
+                                    tint = BroadcastAmber
+                                )
+                            }
+                        }
                     }
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "Close Player Career Card", tint = TextSecondary)
+                }
+            }
+
+            if (editingNickname) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = nicknameInput,
+                        onValueChange = { nicknameInput = it },
+                        label = { Text("Nickname (e.g., The Freak, Primetime)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("player_nickname_input")
+                    )
+                    Button(
+                        onClick = {
+                            onUpdatePlayerNickname(player.id, nicknameInput.trim())
+                            editingNickname = false
+                        },
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("save_player_nickname_btn"),
+                        colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg)
+                    ) {
+                        Text("Save")
+                    }
                 }
             }
 
@@ -106,11 +159,16 @@ fun PlayerDetailModal(
                 if (player.grievanceTag != null) {
                     Text("Active Grievance: ${player.grievanceTag}", style = MaterialTheme.typography.labelSmall, color = BroadcastSky)
                 }
+                if (player.potwCount > 0) {
+                    Text("AWARDS: Player of the Week ×${player.potwCount} (POTW)", style = MaterialTheme.typography.labelSmall, color = BroadcastAmber)
+                }
                 if (player.pedTainted) {
                     Text("INTEGRITY FLAG: [TAINTED*] PED Audit — Single-season record voided.", style = MaterialTheme.typography.labelSmall, color = BroadcastRed)
                 }
                 if (player.bannedForLife) {
                     Text("STATUS: BANNED FOR LIFE", style = MaterialTheme.typography.labelSmall, color = BroadcastRed)
+                } else if (player.suspensionWeeks > 0) {
+                    Text("SUSPENDED: Out ${player.suspensionWeeks} game${if (player.suspensionWeeks == 1) "" else "s"} (Discipline Desk)", style = MaterialTheme.typography.labelSmall, color = BroadcastRed)
                 } else if (player.injuryWeeks > 0) {
                     Text("INJURED: Out ${player.injuryWeeks} weeks (Career injuries: ${player.careerInjuries})", style = MaterialTheme.typography.labelSmall, color = BroadcastAmber)
                 }

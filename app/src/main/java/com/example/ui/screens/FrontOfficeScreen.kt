@@ -21,7 +21,10 @@ import com.example.model.BroadcastDeal
 import com.example.model.LeagueState
 import com.example.model.SponsorDeal
 import com.example.model.SportsConfig
+import com.example.ui.components.OfficiatingCard
+import com.example.ui.components.SeasonTrendChartsCard
 import com.example.ui.theme.*
+import java.util.Locale
 
 @Composable
 fun FrontOfficeScreen(
@@ -46,9 +49,13 @@ fun FrontOfficeScreen(
     onRunAutoRealign: () -> Unit,
     onRetireDynasty: () -> Unit,
     onOpenDevDrawer: () -> Unit = {},
+    onUpgradeReplayTech: () -> Unit = {},
+    onAdjustRefPay: (Boolean) -> Unit = {},
+    onReprimandCrew: () -> Unit = {},
+    onGoToMediaHub: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var section by remember { mutableStateOf("MEDIA") } // "MEDIA" | "LABOR" | "RULES"
+    var section by remember { mutableStateOf("MEDIA") } // "MEDIA" (Trends & Revenue) | "LABOR" | "RULES"
 
     LazyColumn(
         modifier = modifier
@@ -67,7 +74,7 @@ fun FrontOfficeScreen(
                     modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("MEDIA" to "Media & Sponsors", "LABOR" to "CBA & Insurance", "RULES" to "Rules & Expansion").forEach { (id, label) ->
+                    listOf("MEDIA" to "Trends & Revenue", "LABOR" to "CBA & Insurance", "RULES" to "Rules & Expansion").forEach { (id, label) ->
                         FilterChip(
                             selected = section == id,
                             onClick = { section = id },
@@ -93,66 +100,62 @@ fun FrontOfficeScreen(
         when (section) {
             "MEDIA" -> {
                 item {
-                    Text("3-PACKAGE BROADCASTS (TV Hype: ${league.tvHype}%)", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                    SeasonTrendChartsCard(league = league)
                 }
-                items(SportsConfig.broadcastCatalog, key = { it.id }) { deal ->
-                    val currentForSlot = when (deal.slot) {
-                        "flagshipNetwork" -> league.broadcastDeals.flagshipNetwork
-                        "cablePackage" -> league.broadcastDeals.cablePackage
-                        "streamingExclusive" -> league.broadcastDeals.streamingExclusive
-                        else -> league.broadcastDeals.pacificStreamingSlot
-                    }
-                    val isActive = currentForSlot?.id == deal.id
-                    val meetsReq = league.tvHype >= deal.marketRequirement
-                    val fanTag = if (deal.fanDelta >= 0) "+${deal.fanDelta}% Fans" else "${deal.fanDelta}% Fans"
-
-                    DealCard(
-                        title = "${deal.partnerName} (${deal.slot.replace("Network", "").replace("Package", "")})",
-                        subtitle = "$${deal.annualValueMillions.toInt()}M/yr • ${deal.yearsRemaining} yrs • +${deal.hypeBonus}% Hype • $fanTag • Req ${deal.marketRequirement}%",
-                        isActive = isActive,
-                        enabled = meetsReq && !isActive,
-                        actionLabel = if (isActive) "ACTIVE" else if (meetsReq) "SIGN" else "LOCKED",
-                        onClick = { onSignBroadcast(deal) }
-                    )
-                }
-
                 item {
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    val tvDeals = listOfNotNull(
+                        league.broadcastDeals.flagshipNetwork,
+                        league.broadcastDeals.cablePackage,
+                        league.broadcastDeals.streamingExclusive,
+                        league.broadcastDeals.pacificStreamingSlot
+                    )
+                    val sponsorDeals = listOfNotNull(
+                        league.leagueSponsors.apparel,
+                        league.leagueSponsors.beverage,
+                        league.leagueSponsors.tech,
+                        league.leagueSponsors.betting
+                    )
+                    val tvAnnual = tvDeals.sumOf { it.annualValueMillions }
+                    val spAnnual = sponsorDeals.sumOf {
+                        if (it.slashedByDemandFailure) it.annualValueMillions * 0.5 else it.annualValueMillions
+                    }
+                    val namingActive = league.teams.count { it.namingRights != null }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BroadcastSurface)
+                            .border(1.dp, BroadcastBorder, RoundedCornerShape(12.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("4-SLOT SATIRICAL SPONSORS (Trust: ${league.sponsorTrust}%)", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
-                        TextButton(onClick = onRefreshSatiricalSponsors, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                            Text("Roll Bids", color = BroadcastAmber)
+                        Text("MEDIA, SPONSORS & NAMING RIGHTS", style = MaterialTheme.typography.titleMedium, color = BroadcastAmber)
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                "TV Rights: $%.1fM/yr (%d/4 slots) • Sponsors: $%.1fM/yr (%d/4 slots) • Naming: %d/%d clubs",
+                                tvAnnual, tvDeals.size, spAnnual, sponsorDeals.size, namingActive, league.teams.size
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "All broadcast, sponsor, and stadium naming-rights negotiations now live in the unified Media Hub.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Button(
+                            onClick = onGoToMediaHub,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_unified_media_hub_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg)
+                        ) {
+                            Text("Open Unified Media & Sponsor Hub", style = MaterialTheme.typography.titleMedium)
                         }
                     }
-                }
-                val sponsorOffers = league.availableSatiricalSponsors.ifEmpty { SportsConfig.sponsorCatalog }
-                items(sponsorOffers, key = { it.id }) { sp ->
-                    val activeDeal = when (sp.category) {
-                        "apparel" -> league.leagueSponsors.apparel
-                        "beverage" -> league.leagueSponsors.beverage
-                        "tech" -> league.leagueSponsors.tech
-                        else -> league.leagueSponsors.betting
-                    }
-                    val isActive = activeDeal?.id == sp.id
-                    val meetsReq = league.sponsorTrust >= sp.minSponsorTrust
-                    val riskNote = if (sp.scandalMultiplier > 1) " • 3x SCANDAL RISK" else ""
-                    val demandNote = sp.ruleDemandId?.let { rid ->
-                        val rName = SportsConfig.availableRules.find { it.id == rid }?.name ?: rid
-                        " • Demands: $rName"
-                    } ?: ""
-                    val slashNote = if (isActive && activeDeal?.slashedByDemandFailure == true) " • 50% SLASHED" else ""
-                    DealCard(
-                        title = "${sp.brandName} (${sp.category.uppercase()})",
-                        subtitle = "$${sp.annualValueMillions.toInt()}M/yr • Req ${sp.minSponsorTrust}%$riskNote$demandNote$slashNote",
-                        isActive = isActive,
-                        enabled = meetsReq && !isActive,
-                        actionLabel = if (isActive) "ACTIVE" else if (meetsReq) "SIGN" else "LOCKED",
-                        onClick = { onSignSponsor(sp) }
-                    )
                 }
             }
 
@@ -311,6 +314,14 @@ fun FrontOfficeScreen(
             }
 
             "RULES" -> {
+                item {
+                    OfficiatingCard(
+                        officiating = league.officiating,
+                        onUpgradeReplayTech = onUpgradeReplayTech,
+                        onAdjustPay = onAdjustRefPay,
+                        onReprimandCrew = onReprimandCrew
+                    )
+                }
                 item {
                     Text("PLAYOFF BRACKET PRESET", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
                 }
@@ -516,69 +527,31 @@ fun FrontOfficeScreen(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("DUAL-MARKET FRANCHISES & STADIUMS", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
+                        Text("UNIFIED EXPANSION & STADIUM CO-TENANCY", style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
                         Text(
                             text = "Aging Venues (>25 yrs): $agingCount • Shared Co-Tenant Clubs: ${league.teams.count { it.sharedStadiumWithTeamId != null }}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (agingCount > 0) BroadcastAmber else TextSecondary
                         )
+                        Button(
+                            onClick = onOpenMultiExpansionModal,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_multi_expansion_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg)
+                        ) {
+                            Text("Expansion Franchise Module (132 Cities • Protect ${league.expansionDraftConfig.protectionLimit})")
+                        }
                         OutlinedButton(
                             onClick = onOpenDualMarketModal,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("open_dual_market_button"),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastEmerald)
-                        ) {
-                            Text("Add 2nd Franchise to Big Market (Dual Market)")
-                        }
-                        OutlinedButton(
-                            onClick = onOpenMultiExpansionModal,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("open_multi_expansion_button"),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastSky)
                         ) {
-                            Text("Simultaneous Multi-Team Expansion Draft (Protect ${league.expansionDraftConfig.protectionLimit})")
-                        }
-                    }
-                }
-                item {
-                    var selectedExpCity by remember(league.alignment.promisedExpansionCity) {
-                        mutableStateOf(league.alignment.promisedExpansionCity ?: NamePools.expansionPool.first().city)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(BroadcastSurface)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("SELECT EXPANSION MARKET", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            NamePools.expansionPool.forEach { tpl ->
-                                FilterChip(
-                                    selected = selectedExpCity == tpl.city,
-                                    onClick = { selectedExpCity = tpl.city },
-                                    label = { Text("${tpl.city} (${tpl.continentBloc.take(2)})") },
-                                    modifier = Modifier.height(48.dp)
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = { onExpandLeague(selectedExpCity) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("expand_league_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg)
-                        ) {
-                            Text("Award Expansion Franchise to $selectedExpCity (+$35M)")
+                            Text("Add Co-Tenant Club to Existing Big Market")
                         }
                     }
                 }

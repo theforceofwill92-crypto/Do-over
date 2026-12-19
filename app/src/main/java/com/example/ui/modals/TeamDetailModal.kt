@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -37,6 +38,8 @@ fun TeamDetailModal(
     onOpenRebrand: (Team, Boolean) -> Unit,
     onOpenPlayer: (Player) -> Unit,
     onOpenBoxScore: (ScheduledGame) -> Unit,
+    onOpenDepthChart: (Team) -> Unit = {},
+    onQuickEditTeam: (Team) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -72,8 +75,13 @@ fun TeamDetailModal(
                         Text("${team.conferenceId} • ${team.continentBloc} (${team.timeZoneBelt}) • ${team.marketTier.uppercase()}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                     }
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close Team Dossier", tint = TextSecondary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { onQuickEditTeam(team) }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit Team Name & Nickname", tint = BroadcastAmber)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close Team Dossier", tint = TextSecondary)
+                    }
                 }
             }
 
@@ -108,6 +116,17 @@ fun TeamDetailModal(
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (team.stadiumAge > 25) BroadcastRed else BroadcastSky
                 )
+                Text(
+                    text = "Owner: ${team.ownerGroup.name} (${team.ownerGroup.structure} • ${team.ownerGroup.personality}, ${team.ownerGroup.individualApproval}%)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BroadcastAmber
+                )
+            }
+            OutlinedButton(
+                onClick = { onOpenDepthChart(team) },
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("View Position Depth Chart & Injuries")
             }
 
             val namingOffers = remember(team.id, team.city) {

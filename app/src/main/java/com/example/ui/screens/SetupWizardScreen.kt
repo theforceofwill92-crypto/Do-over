@@ -47,7 +47,11 @@ fun SetupWizardScreen(
         sport: String,
         makeup: String,
         eraId: String,
-        archetype: String
+        archetype: String,
+        startCash: Double,
+        salaryCap: Double,
+        revenueSharingRate: Int,
+        teamCount: Int
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -57,6 +61,11 @@ fun SetupWizardScreen(
     var selectedMakeup by remember { mutableStateOf("men") }
     var selectedEra by remember { mutableStateOf("modern_streaming") }
     var selectedArchetype by remember { mutableStateOf("mogul") }
+    val activeEraMeta = SportsConfig.eras.find { it.id == selectedEra } ?: SportsConfig.eras[2]
+    var startCash by remember(selectedEra) { mutableDoubleStateOf(activeEraMeta.startCash) }
+    var salaryCap by remember(selectedEra) { mutableDoubleStateOf(activeEraMeta.salaryCap) }
+    var revenueSharingRate by remember { mutableIntStateOf(20) }
+    var teamCount by remember(selectedEra) { mutableIntStateOf(activeEraMeta.teamCount) }
 
     Column(
         modifier = modifier
@@ -255,10 +264,33 @@ fun SetupWizardScreen(
                 }
             }
 
+            // Initial League Financial Parameters
+            com.example.ui.components.SetupFinancialsPanel(
+                startCash = startCash,
+                onStartCashChange = { startCash = it },
+                salaryCap = salaryCap,
+                onSalaryCapChange = { salaryCap = it },
+                revenueSharingRate = revenueSharingRate,
+                onRevenueSharingChange = { revenueSharingRate = it },
+                teamCount = teamCount,
+                onTeamCountChange = { teamCount = it }
+            )
+
             Spacer(Modifier.height(6.dp))
             Button(
                 onClick = {
-                    onLaunchDynasty(commishName, leagueName, selectedSport, selectedMakeup, selectedEra, selectedArchetype)
+                    onLaunchDynasty(
+                        commishName,
+                        leagueName,
+                        selectedSport,
+                        selectedMakeup,
+                        selectedEra,
+                        selectedArchetype,
+                        startCash,
+                        salaryCap,
+                        revenueSharingRate,
+                        teamCount
+                    )
                 },
                 modifier = Modifier
                     .fillMaxWidth()

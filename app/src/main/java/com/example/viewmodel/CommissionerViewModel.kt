@@ -22,6 +22,7 @@ enum class CommishTab(val label: String) {
     DESK("Desk"),
     STANDINGS("Standings"),
     PLAYERS("Players"),
+    MEDIA("Media"),
     OFFICE("Office")
 }
 
@@ -45,6 +46,14 @@ data class CommissionerUiState(
     val showBracketTrophy: Boolean = false,
     val showDebugEventTester: Boolean = false,
     val showRetirementModal: Boolean = false,
+    val showDisciplineDesk: Boolean = false,
+    val depthChartTeam: Team? = null,
+    val quickEditTeam: Team? = null,
+    val showDivisionEditor: Boolean = false,
+    val pendingLotteryResult: DraftLotteryResult? = null,
+    val draftNightSession: RookieDraftNightSession? = null,
+    val showBroadcastHubModal: Boolean = false,
+    val showTradeDeadlineDay: Boolean = false,
     val statusMessage: String? = null
 )
 
@@ -115,6 +124,73 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun openScheduleCustomizer(show: Boolean) {
         _uiState.update { it.copy(showScheduleCustomizer = show) }
+    }
+
+    fun openDisciplineDesk(show: Boolean) {
+        _uiState.update { it.copy(showDisciplineDesk = show) }
+    }
+
+    fun openDepthChart(team: Team?) {
+        _uiState.update {
+            it.copy(
+                selectedTeamDetail = if (team != null) null else it.selectedTeamDetail,
+                depthChartTeam = team
+            )
+        }
+    }
+
+    fun ruleOnDisciplineCase(caseId: String, rulingId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.data.InfractionsData.applyRuling(current, caseId, rulingId)
+        val rulingLabel = com.example.data.InfractionsData.rulingOptions.find { it.id == rulingId }?.label ?: "Enacted"
+        commitLeague(next, "Discipline ruling issued: $rulingLabel")
+    }
+
+    fun upgradeReplayTech() {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(com.example.engine.RosterDepthEngine.upgradeReplayTech(current), "Hawk-Eye / Sky Judge installed (-$6M)!")
+    }
+
+    fun adjustRefereePay(raise: Boolean) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(
+            com.example.engine.RosterDepthEngine.adjustRefereePay(current, raise),
+            if (raise) "Referee pay raised (+12% Ref Union)." else "Referee pay frozen (-10% Ref Union)."
+        )
+    }
+
+    fun reprimandRefCrew() {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(com.example.engine.RosterDepthEngine.reprimandCrew(current), "Crew publicly reprimanded (+5% Fans).")
+    }
+
+    fun voteOnCommitteeRule(proposal: RuleProposal) {
+        val current = _uiState.value.activeLeague ?: return
+        val tally = com.example.data.OwnerProfiles.tallyRuleVote(current.teams, proposal)
+        val alreadyActive = proposal.id in current.alignment.leagueRules
+        val updatedRules = if (tally.passed && !alreadyActive) {
+            current.alignment.leagueRules + proposal.id
+        } else {
+            current.alignment.leagueRules
+        }
+        val next = if (tally.passed && !alreadyActive) {
+            current.copy(
+                alignment = current.alignment.copy(leagueRules = updatedRules),
+                tvHype = (current.tvHype + proposal.tvHypeMod).coerceIn(0, 100),
+                unionHappiness = (current.unionHappiness + proposal.unionMod).coerceIn(0, 100),
+                fanSentiment = (current.fanSentiment + proposal.fanMod).coerceIn(0, 100),
+                newsTicker = (listOf(
+                    NewsItem("n_rule_${current.year}_${proposal.id}", current.year, current.week, "BUSINESS", "RULES PASSED (${tally.yesVotes}-${tally.noVotes}): ${proposal.title} enacted!")
+                ) + current.newsTicker).take(40)
+            )
+        } else {
+            current.copy(
+                newsTicker = (listOf(
+                    NewsItem("n_rule_${current.year}_${proposal.id}", current.year, current.week, "BUSINESS", "RULE VOTE (${tally.yesVotes}-${tally.noVotes}): ${proposal.title} ${if (tally.passed) "already active" else "defeated by owners"}.")
+                ) + current.newsTicker).take(40)
+            )
+        }
+        commitLeague(next, "Owner Vote ${tally.yesVotes}–${tally.noVotes}: ${proposal.title} ${if (tally.passed) "PASSED" else "FAILED"}")
     }
 
     fun openPrDrawer(show: Boolean) {
@@ -195,7 +271,11 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             )
         }
         _uiState.update { it.copy(showDebugEventTester = false) }
-        commitLeague(prepared.copy(activeCrisis = crisis), "Triggered $key (Act 1 of ${crisis.totalActs})")
+        val cleanedPending = prepared.pendingCrisisActs.filterNot { it.eventKey == key }
+        commitLeague(
+            prepared.copy(activeCrisis = crisis, pendingCrisisActs = cleanedPending),
+            "Triggered $key (Act 1 of ${crisis.totalActs})"
+        )
     }
 
     fun openRetirementModal(show: Boolean) {
@@ -265,14 +345,85 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun approveTrade(proposalId: String) {
         val current = _uiState.value.activeLeague ?: return
+        if (com.example.engine.TradeEngine.isDeadlinePassed(current)) {
+            _uiState.update { it.copy(statusMessage = "Trade Deadline has passed — rosters are locked!") }
+            return
+        }
         val next = com.example.engine.TradeEngine.approveTrade(current, proposalId)
-        commitLeague(next, "Trade approved and rosters updated!")
+        commitLeague(next, "Trade approved! Rosters & depth charts updated.")
     }
 
     fun vetoTrade(proposalId: String) {
         val current = _uiState.value.activeLeague ?: return
         val next = com.example.engine.TradeEngine.vetoTrade(current, proposalId)
-        commitLeague(next, "Trade vetoed for League Reasons (-10 Union, -10 Owners).")
+        commitLeague(next, "Trade vetoed (-10 Union, -10 Big Market).")
+    }
+
+    fun openQuickEditTeam(team: Team?) {
+        _uiState.update { it.copy(quickEditTeam = team) }
+    }
+
+    fun updateTeamQuickIdentity(teamId: String, newName: String, newNickname: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val updatedTeams = current.teams.map { t ->
+            if (t.id == teamId) t.copy(name = newName, nickname = newNickname) else t
+        }
+        val refreshedDetail = _uiState.value.selectedTeamDetail?.let { sel ->
+            if (sel.id == teamId) updatedTeams.find { it.id == teamId } else sel
+        }
+        _uiState.update { it.copy(quickEditTeam = null, selectedTeamDetail = refreshedDetail) }
+        commitLeague(current.copy(teams = updatedTeams), "Updated $newName ($newNickname) & logo monogram!")
+    }
+
+    fun updatePlayerNickname(playerId: String, newNickname: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val cleaned = newNickname.trim().ifBlank { null }
+        val updatedPlayers = current.players.map { p ->
+            if (p.id == playerId) p.copy(nickname = cleaned) else p
+        }
+        val refreshedDetail = updatedPlayers.find { it.id == playerId }
+        _uiState.update { it.copy(selectedPlayerDetail = refreshedDetail) }
+        commitLeague(
+            current.copy(players = updatedPlayers),
+            if (cleaned != null) "Nickname set to \"$cleaned\"!" else "Nickname cleared."
+        )
+    }
+
+    fun openDivisionEditor(show: Boolean) {
+        _uiState.update { it.copy(showDivisionEditor = show) }
+    }
+
+    fun saveCustomAlignment(
+        conferences: List<String>,
+        divisions: List<Division>,
+        updatedTeams: List<Team>
+    ) {
+        val current = _uiState.value.activeLeague ?: return
+        val warnings = AlignmentEngine.evaluateDivisionWarnings(conferences, divisions, updatedTeams)
+        val confRules = conferences.associateWith { current.alignment.conferenceRules[it].orEmpty() }
+        val news = listOf(
+            NewsItem(
+                id = "n_dived_${System.currentTimeMillis()}",
+                year = current.year,
+                week = current.week,
+                category = "BUSINESS",
+                headline = "CUSTOM REALIGNMENT: ${conferences.size} conferences, ${divisions.size} divisions approved${if (warnings.isNotEmpty()) " (${warnings.size} travel/rival alert(s))." else "."}"
+            )
+        ) + current.newsTicker
+        _uiState.update { it.copy(showDivisionEditor = false) }
+        commitLeague(
+            current.copy(
+                teams = updatedTeams,
+                alignment = current.alignment.copy(
+                    conferences = conferences,
+                    divisions = divisions,
+                    conferenceRules = confRules,
+                    travelWarning = warnings.firstOrNull()
+                ),
+                newsTicker = news.take(40)
+            ),
+            "Alignment saved (${conferences.size} Conf • ${divisions.size} Div)!"
+        )
     }
 
     fun startOffseasonWizard() {
@@ -316,10 +467,155 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         commitLeague(com.example.engine.OffseasonEngine.hireCoachScheme(current, teamId, scheme), "Coach scheme updated to $scheme.")
     }
 
-    fun completeOffseasonStep10() {
+    fun openDraftLotteryBroadcast() {
         val current = _uiState.value.activeLeague ?: return
-        val next = com.example.engine.OffseasonEngine.completeStep10AndLaunchNextSeason(current)
-        commitLeague(next, "Draft Lottery complete — Welcome to ${next.year}!")
+        val drawn = com.example.engine.DraftPickEngine.drawLottery(current)
+        _uiState.update { it.copy(pendingLotteryResult = drawn) }
+    }
+
+    fun dismissDraftLotteryBroadcast() {
+        _uiState.update { it.copy(pendingLotteryResult = null) }
+    }
+
+    fun completeOffseasonStep10(lotteryResult: DraftLotteryResult? = null) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.OffseasonEngine.completeStep10AndLaunchNextSeason(
+            state = current,
+            lotteryResult = lotteryResult
+        )
+        _uiState.update { it.copy(pendingLotteryResult = null, draftNightSession = null) }
+        commitLeague(next, "Draft complete — Welcome to ${next.year}!")
+    }
+
+    fun launchRookieDraftNight(lotteryResult: DraftLotteryResult) {
+        val current = _uiState.value.activeLeague ?: return
+        val res = com.example.engine.RookieDraftEngine.createSession(current, lotteryResult)
+        val initialOffer = com.example.engine.RookieDraftEngine.checkForTradeUpOffer(res.session, current)
+        _uiState.update {
+            it.copy(
+                pendingLotteryResult = null,
+                draftNightSession = res.session.copy(pendingTradeUp = initialOffer)
+            )
+        }
+    }
+
+    fun draftSimNextPick() {
+        val current = _uiState.value.activeLeague ?: return
+        val sess = _uiState.value.draftNightSession ?: return
+        val next = com.example.engine.RookieDraftEngine.makeCurrentPick(sess, current)
+        _uiState.update { it.copy(draftNightSession = next) }
+    }
+
+    fun draftSelectProspect(prospectId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val sess = _uiState.value.draftNightSession ?: return
+        val next = com.example.engine.RookieDraftEngine.makeCurrentPick(sess, current, chosenProspectId = prospectId)
+        _uiState.update { it.copy(draftNightSession = next) }
+    }
+
+    fun draftSimToNextTrade() {
+        val current = _uiState.value.activeLeague ?: return
+        val sess = _uiState.value.draftNightSession ?: return
+        val next = com.example.engine.RookieDraftEngine.simToNextEventOrTrade(sess, current)
+        _uiState.update { it.copy(draftNightSession = next) }
+    }
+
+    fun draftSimRestOfDraft() {
+        val current = _uiState.value.activeLeague ?: return
+        val sess = _uiState.value.draftNightSession ?: return
+        val next = com.example.engine.RookieDraftEngine.simRestOfDraft(sess, current)
+        _uiState.update { it.copy(draftNightSession = next) }
+    }
+
+    fun draftAcceptTradeUp() {
+        val sess = _uiState.value.draftNightSession ?: return
+        val next = com.example.engine.RookieDraftEngine.acceptTradeUp(sess)
+        _uiState.update { it.copy(draftNightSession = next, statusMessage = "On-the-Clock Trade-Up executed!") }
+    }
+
+    fun draftDeclineTradeUp() {
+        val sess = _uiState.value.draftNightSession ?: return
+        val next = com.example.engine.RookieDraftEngine.declineTradeUp(sess)
+        _uiState.update { it.copy(draftNightSession = next) }
+    }
+
+    fun finalizeDraftNight() {
+        val current = _uiState.value.activeLeague ?: return
+        val sess = _uiState.value.draftNightSession ?: return
+        val next = com.example.engine.OffseasonEngine.completeStep10AndLaunchNextSeason(
+            state = current,
+            draftSession = sess
+        )
+        _uiState.update { it.copy(draftNightSession = null, pendingLotteryResult = null) }
+        commitLeague(next, "Rookie Draft finalized — Welcome to ${next.year}!")
+    }
+
+    fun dismissDraftNight() {
+        _uiState.update { it.copy(draftNightSession = null) }
+    }
+
+    fun openBroadcastHubModal(show: Boolean) {
+        _uiState.update { it.copy(showBroadcastHubModal = show) }
+    }
+
+    fun signNegotiatedBroadcast(deal: BroadcastDeal, contractYears: Int, clauseMode: String) {
+        val current = _uiState.value.activeLeague ?: return
+        if (current.tvHype < deal.marketRequirement) {
+            _uiState.update { it.copy(statusMessage = "Requires ${deal.marketRequirement}% TV Hype for ${deal.partnerName}.") }
+            return
+        }
+        val next = com.example.engine.RevenueNegotiationEngine.applyNegotiatedBroadcast(current, deal, contractYears, clauseMode)
+        commitLeague(next, "Signed ${deal.partnerName} (${contractYears}y ${clauseMode.uppercase()}) • Cap boosted!")
+    }
+
+    fun counterPitchSponsor(deal: SponsorDeal) {
+        val current = _uiState.value.activeLeague ?: return
+        if (current.sponsorTrust < deal.minSponsorTrust) {
+            _uiState.update { it.copy(statusMessage = "Requires ${deal.minSponsorTrust}% Sponsor Trust for ${deal.brandName}.") }
+            return
+        }
+        val result = com.example.engine.RevenueNegotiationEngine.attemptSponsorCounterPitch(current, deal)
+        commitLeague(result.nextState, result.message)
+    }
+
+    fun openTradeDeadlineDay(show: Boolean) {
+        val current = _uiState.value.activeLeague ?: return
+        if (show) {
+            val prepped = if (current.tradeProposals.none { it.status == "PENDING" }) {
+                val (rumors, proposals, news) = com.example.engine.TradeEngine.generateWeeklyTradeActivity(current)
+                current.copy(
+                    tradeRumors = rumors,
+                    tradeProposals = proposals,
+                    newsTicker = (news + current.newsTicker).take(40)
+                )
+            } else current
+            _uiState.update { it.copy(showDebugEventTester = false, showTradeDeadlineDay = true) }
+            commitLeague(prepped)
+        } else {
+            _uiState.update { it.copy(showTradeDeadlineDay = false) }
+        }
+    }
+
+    fun generateLiveDeadlineTrade() {
+        val current = _uiState.value.activeLeague ?: return
+        if (com.example.engine.TradeEngine.isDeadlinePassed(current)) return
+        val (rumors, proposals, news) = com.example.engine.TradeEngine.generateWeeklyTradeActivity(current)
+        commitLeague(
+            current.copy(
+                tradeRumors = rumors,
+                tradeProposals = proposals,
+                newsTicker = (news + current.newsTicker).take(40)
+            )
+        )
+    }
+
+    fun resolveOwnerInterferenceCall(call: OwnerInterferenceCall, greenlight: Boolean) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.TradeDeadlineEngine.applyOwnerInterferenceDecision(current, call, greenlight)
+        commitLeague(
+            next,
+            if (greenlight) "Blockbuster greenlit (+10 Owners, -8 Union)!" else "Collusion vetoed (+10 Small, -12 Big)!"
+        )
     }
 
     fun swapTeamByes(teamAId: String, teamBId: String) {
@@ -401,7 +697,11 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         sport: String,
         playerMakeup: String,
         eraId: String,
-        archetype: String
+        archetype: String,
+        startCash: Double? = null,
+        salaryCap: Double? = null,
+        revenueSharingRate: Int = 20,
+        teamCount: Int? = null
     ) {
         val created = LeagueGenerator.createNewLeague(
             commissionerName = commissionerName,
@@ -409,7 +709,11 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             sport = sport,
             playerMakeup = playerMakeup,
             eraId = eraId,
-            archetype = archetype
+            archetype = archetype,
+            customStartCash = startCash,
+            customSalaryCap = salaryCap,
+            customRevenueSharing = revenueSharingRate,
+            customTeamCount = teamCount
         )
         _uiState.update {
             it.copy(
@@ -435,7 +739,12 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             commitLeague(com.example.engine.OffseasonEngine.startOffseasonWizard(current))
             return
         }
-        val next = SimEngine.advanceWeek(current)
+        var next = SimEngine.advanceWeek(current)
+        val deadlineWk = com.example.engine.TradeEngine.tradeDeadlineWeek(next)
+        if (next.week == deadlineWk && next.lastDeadlineDayYear != next.year && next.firedReason == null && next.activeCrisis == null) {
+            next = next.copy(lastDeadlineDayYear = next.year)
+            _uiState.update { it.copy(showTradeDeadlineDay = true) }
+        }
         commitLeague(next)
     }
 
@@ -447,16 +756,44 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             if (state.activeCrisis != null || state.firedReason != null) break
             val prevWeek = state.week
             state = SimEngine.advanceWeek(state)
+            val deadlineWk = com.example.engine.TradeEngine.tradeDeadlineWeek(state)
+            if (state.week == deadlineWk && state.lastDeadlineDayYear != state.year && state.firedReason == null) {
+                state = state.copy(lastDeadlineDayYear = state.year)
+                _uiState.update { it.copy(showTradeDeadlineDay = true) }
+                break
+            }
             if (prevWeek > maxPlayoffWeek) break // stop after offseason rollover
         }
         commitLeague(state)
     }
 
+    fun simUntilNextEvent() {
+        val current = _uiState.value.activeLeague ?: return
+        if (current.activeCrisis != null || current.firedReason != null || current.isRetired) return
+        val maxPlayoffWeek = com.example.engine.PostseasonEngine.maxPlayoffWeekFor(current)
+        if (current.week > maxPlayoffWeek || current.lockoutState.stage == 3) {
+            commitLeague(com.example.engine.OffseasonEngine.startOffseasonWizard(current))
+            return
+        }
+        val result = com.example.engine.SimEventPauseHelper.simUntilNextEvent(current)
+        if (result.openDeadlineDay) {
+            _uiState.update { it.copy(showTradeDeadlineDay = true) }
+        }
+        commitLeague(result.state, result.pauseReason)
+    }
+
     fun resolveCrisis(option: CrisisOption) {
         val current = _uiState.value.activeLeague ?: return
-        if (current.activeCrisis == null) return
+        val active = current.activeCrisis ?: return
+        val resolvedKey = active.eventKey
         val next = SimEngine.applyCrisisResolution(current, option)
-        commitLeague(next, "Decision enacted: ${option.label}")
+        val queuedAct = next.pendingCrisisActs.find { it.eventKey == resolvedKey && it.nextAct == option.nextAct }
+        val toastMsg = if (queuedAct != null) {
+            "Decision enacted • Act ${queuedAct.nextAct} of ${queuedAct.totalActs} develops in ${queuedAct.weeksUntilDue} wk${if (queuedAct.weeksUntilDue > 1) "s" else ""}."
+        } else {
+            "Decision enacted: ${option.label}"
+        }
+        commitLeague(next, toastMsg)
         if (option.specialEffect.startsWith("stadium_relocation_auction:")) {
             val tid = option.specialEffect.substringAfter(":")
             val relocatedTeam = next.teams.find { it.id == tid }
@@ -1012,7 +1349,9 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         protectionLimit: Int,
         maxLossesPerTeam: Int,
         expansionLotteryBan: Boolean,
-        customTeams: Map<String, Pair<String, TeamBranding>> = emptyMap()
+        customTeams: Map<String, Pair<String, TeamBranding>> = emptyMap(),
+        indemnityCities: Set<String> = emptySet(),
+        overrideExclusivity: Boolean = false
     ) {
         val current = _uiState.value.activeLeague ?: return
         val expanded = com.example.engine.MergerAndExpansionEngine.executeMultiTeamExpansionDraft(
@@ -1021,7 +1360,9 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             protectionLimit = protectionLimit,
             maxLossesPerTeam = maxLossesPerTeam,
             expansionLotteryBan = expansionLotteryBan,
-            customTeams = customTeams
+            customTeams = customTeams,
+            indemnityCities = indemnityCities,
+            overrideExclusivity = overrideExclusivity
         )
         _uiState.update { it.copy(showMultiExpansionModal = false) }
         commitLeague(expanded, "Expansion draft complete for ${cities.joinToString(", ")}!")
@@ -1070,31 +1411,32 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         commitLeague(current.copy(leagueCash = current.leagueCash + 25.0, teams = updated), "Franchise sold (+$25M).")
     }
 
+    fun startNewDynastyReset() {
+        viewModelScope.launch(Dispatchers.IO) {
+            persistence.saveActiveLeague(null)
+            _uiState.update {
+                it.copy(
+                    activeLeague = null,
+                    selectedBoxScoreGame = null,
+                    selectedTeamDetail = null,
+                    selectedPlayerDetail = null,
+                    showRetirementModal = false,
+                    showDebugEventTester = false,
+                    showLegacyArchive = false
+                )
+            }
+        }
+    }
+
     fun archiveCurrentAndReset(isRetirement: Boolean, successorArchetype: String? = null) {
         val current = _uiState.value.activeLeague ?: return
-        val score = com.example.engine.EndgameEngine.calculateLegacyScore(current, isFired = !isRetirement)
-        val successorNote = successorArchetype?.let {
-            " Successor: ${com.example.engine.EndgameEngine.successorLabel(it)}."
-        } ?: ""
-        val entry = LegacyArchiveEntry(
-            id = "leg_${System.currentTimeMillis()}",
-            commissionerName = current.commissionerName,
-            leagueName = current.leagueName,
-            sport = current.sport,
-            eraId = current.eraId,
-            archetype = current.archetype,
-            yearsServed = current.seasonsCompleted.coerceAtLeast(1),
-            finalYear = current.year,
-            championshipsAwarded = current.championshipsAwarded,
-            finalCash = current.leagueCash,
-            peakCash = current.peakCash,
-            endStatus = if (isRetirement) "RETIRED" else "FIRED",
-            reason = current.firedReason ?: "Stepped down honorably after ${current.seasonsCompleted} seasons.$successorNote",
-            legacyScore = score.finalScore,
-            successorArchetype = successorArchetype
-        )
         viewModelScope.launch(Dispatchers.IO) {
-            val updatedArchive = persistence.appendLegacyEntry(entry)
+            val updatedArchive = com.example.data.DynastyRecords.archiveCommissionerCareer(
+                persistence = persistence,
+                league = current,
+                status = if (isRetirement) "Retired" else "Fired",
+                successorArchetype = successorArchetype
+            )
             persistence.saveActiveLeague(null)
             _uiState.update {
                 it.copy(

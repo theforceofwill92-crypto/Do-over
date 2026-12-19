@@ -206,6 +206,16 @@ object SportsConfig {
             salaryCap = 300.0,
             teamCount = 24,
             isGlobal = true
+        ),
+        EraMeta(
+            id = "futuristic_2050",
+            title = "2050 Futuristic Apex",
+            startYear = 2050,
+            subtitle = "AI officiating, holographic global feeds, hyper-caps, and transcontinental franchises.",
+            startCash = 120.0,
+            salaryCap = 420.0,
+            teamCount = 24,
+            isGlobal = true
         )
     )
 

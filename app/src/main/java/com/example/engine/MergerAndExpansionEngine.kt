@@ -210,113 +210,153 @@ object MergerAndExpansionEngine {
         maxLossesPerTeam: Int,
         expansionLotteryBan: Boolean,
         customTeams: Map<String, Pair<String, TeamBranding>> = emptyMap(),
+        indemnityCities: Set<String> = emptySet(),
+        overrideExclusivity: Boolean = false,
         rng: Random = Random.Default
     ): LeagueState {
         val cleanCities = selectedCities.distinct().take(4)
         if (cleanCities.isEmpty()) return state
 
         val sportMeta = SportsConfig.sports[state.sport] ?: SportsConfig.sports.getValue("football")
-        val clampedProtect = protectionLimit.coerceIn(2, 6)
+        val clampedProtect = protectionLimit.coerceIn(2, 14)
         val clampedMaxLoss = maxLossesPerTeam.coerceIn(1, 3)
 
         val newTeams = mutableListOf<Team>()
+        var grossBidFees = 0.0
+        var totalIndemnityCost = 0.0
+        var overriddenBigMarkets = 0
+
         cleanCities.forEachIndexed { idx, city ->
+            val wm = WorldMarkets.findByCity(city)
             val tpl = NamePools.findMarketTemplate(city)
             val custom = customTeams[city]
+            val tierInt = wm?.marketTier ?: when (tpl?.marketTier) {
+                "big" -> 3
+                "medium" -> 2
+                else -> 1
+            }
+            grossBidFees += WorldMarkets.bidFeeMillions(tierInt)
+
+            val sharesExistingBigMarket = tierInt == 3 && state.teams.any {
+                it.city.equals(city, ignoreCase = true) ||
+                    (it.marketTier == "big" && it.country.equals(wm?.country ?: tpl?.country ?: "USA", ignoreCase = true) && city in indemnityCities)
+            }
+            if (sharesExistingBigMarket) {
+                if (city in indemnityCities && !overrideExclusivity) {
+                    totalIndemnityCost += 30.0
+                } else if (overrideExclusivity) {
+                    overriddenBigMarkets += 1
+                }
+            }
+
             val tid = "team_mexp_${state.teams.size + idx}_${rng.nextInt(100, 999)}"
-            val conf = state.alignment.conferences.getOrElse(idx % state.alignment.conferences.size) {
+            val bloc = wm?.continentBloc ?: tpl?.continentBloc ?: "NorthAmerica"
+            val isOverseas = bloc != "NorthAmerica"
+            val matchingConf = if (isOverseas) {
+                state.alignment.conferences.firstOrNull {
+                    it.contains("Global", ignoreCase = true) ||
+                        it.contains("World", ignoreCase = true) ||
+                        it.contains(bloc, ignoreCase = true)
+                }
+            } else null
+            val conf = matchingConf ?: state.alignment.conferences.getOrElse(idx % state.alignment.conferences.size) {
                 state.alignment.conferences.first()
             }
             val div = state.alignment.divisions.firstOrNull { it.conferenceId == conf } ?: state.alignment.divisions.first()
-            val teamName = custom?.first?.trim()?.ifBlank { null } ?: tpl?.nickname ?: "Vanguard"
-            val branding = custom?.second ?: tpl?.let { NamePools.toBranding(it) } ?: TeamBranding(0xFF0EA5E9, 0xFFF59E0B, "shield")
+            val teamName = custom?.first?.trim()?.ifBlank { null } ?: wm?.defaultNickname ?: tpl?.nickname ?: "Vanguard"
+            val branding = custom?.second ?: wm?.let { WorldMarkets.toTeamBranding(it) } ?: tpl?.let { NamePools.toBranding(it) } ?: TeamBranding(0xFF0EA5E9, 0xFFF59E0B, "shield")
             newTeams += Team(
                 id = tid,
                 name = teamName,
-                city = tpl?.city ?: city,
-                abbreviation = tpl?.abbr ?: city.take(3).uppercase(),
-                country = tpl?.country ?: "USA",
-                continentBloc = tpl?.continentBloc ?: "NorthAmerica",
-                timeZoneBelt = tpl?.timeZoneBelt ?: "UTC-5",
-                currencyZone = tpl?.currencyZone ?: "USD",
-                marketTier = tpl?.marketTier ?: "medium",
+                nickname = teamName,
+                city = wm?.city ?: tpl?.city ?: city,
+                abbreviation = wm?.abbr ?: tpl?.abbr ?: city.take(3).uppercase(),
+                country = wm?.country ?: tpl?.country ?: "USA",
+                continentBloc = bloc,
+                timeZoneBelt = wm?.timeZoneBelt ?: tpl?.timeZoneBelt ?: "UTC-5",
+                currencyZone = wm?.currencyZone ?: tpl?.currencyZone ?: "USD",
+                marketTier = wm?.marketTierLabel() ?: tpl?.marketTier ?: "medium",
                 conferenceId = conf,
                 divisionId = div.id,
                 stadiumStatus = "Expansion_Temp",
                 stadiumAge = 1,
                 stadiumCondition = 96,
-                namingRights = SatiricalBrandGenerator.generateNamingRightsCatalog(tpl?.city ?: city, rng).first(),
+                namingRights = SatiricalBrandGenerator.generateNamingRightsCatalog(wm?.city ?: tpl?.city ?: city, rng).first(),
                 headCoach = HeadCoach(
                     name = "${NamePools.coachFirstNames.random(rng)} ${NamePools.coachLastNames.random(rng)}",
                     scheme = SportsConfig.coachSchemes.random(rng)
                 ),
                 branding = branding,
                 cinderellaBuffWeeks = 6,
-                payroll = if ((tpl?.country ?: "USA") != "USA") ((state.salaryCap * 1.08) * 10.0).roundToInt() / 10.0 else state.salaryCap
+                payroll = if ((wm?.country ?: tpl?.country ?: "USA") != "USA") ((state.salaryCap * 1.08) * 10.0).roundToInt() / 10.0 else state.salaryCap
             )
         }
 
-        // Build protection lists and run Expansion Draft across existing franchises
+        // Build protection lists: rookies (seasonsPlayed <= 1) are automatically exempt from needing a slot
         val existingTeamIds = state.teams.map { it.id }.toSet()
         val lossesByTeam = mutableMapOf<String, Int>()
         val protectedIds = mutableSetOf<String>()
         existingTeamIds.forEach { tid ->
-            val teamRoster = state.players
-                .filter { it.teamId == tid && !it.bannedForLife }
+            val teamRoster = state.players.filter { it.teamId == tid && !it.bannedForLife }
+            val veterans = teamRoster
+                .filter { it.seasonLogs.size > 1 }
                 .sortedByDescending { it.rating }
-            teamRoster.take(clampedProtect).forEach { protectedIds.add(it.id) }
+            val rookiesExempt = teamRoster.filter { it.seasonLogs.size <= 1 }
+            rookiesExempt.forEach { protectedIds.add(it.id) }
+            veterans.take(clampedProtect).forEach { protectedIds.add(it.id) }
         }
 
         val unprotectedPool = state.players
             .filter { it.teamId in existingTeamIds && it.id !in protectedIds && !it.bannedForLife }
             .sortedByDescending { it.rating }
+            .toMutableList()
 
+        // 8-Round position-aware Snake Draft across new expansion clubs (A->B->C->C->B->A)
         val draftedAssignments = mutableMapOf<String, String>() // playerId -> newTeamId
+        val draftedPositionsByTeam = newTeams.associate { it.id to mutableSetOf<String>() }
         val picksPerNewTeam = mutableMapOf<String, Int>()
-        val targetDraftedPerClub = 3
+        val totalRounds = maxOf(8, sportMeta.positions.size)
 
-        var roundIdx = 0
-        for (candidate in unprotectedPool) {
-            val allFull = newTeams.all { (picksPerNewTeam[it.id] ?: 0) >= targetDraftedPerClub }
-            if (allFull) break
-            val lostSoFar = lossesByTeam[candidate.teamId] ?: 0
-            if (lostSoFar >= clampedMaxLoss) continue
-
-            // Find next expansion team needing picks
-            var pickedBy: Team? = null
-            for (offset in newTeams.indices) {
-                val candTeam = newTeams[(roundIdx + offset) % newTeams.size]
-                if ((picksPerNewTeam[candTeam.id] ?: 0) < targetDraftedPerClub) {
-                    pickedBy = candTeam
-                    break
+        for (round in 0 until totalRounds) {
+            val order = if (round % 2 == 0) newTeams else newTeams.reversed()
+            for (picker in order) {
+                val neededPositions = sportMeta.positions.filter { it !in draftedPositionsByTeam.getValue(picker.id) }.toSet()
+                val chosen = unprotectedPool.firstOrNull {
+                    (lossesByTeam[it.teamId] ?: 0) < clampedMaxLoss && it.position in neededPositions
+                } ?: unprotectedPool.firstOrNull {
+                    (lossesByTeam[it.teamId] ?: 0) < clampedMaxLoss
                 }
-            }
-            if (pickedBy != null) {
-                draftedAssignments[candidate.id] = pickedBy.id
-                lossesByTeam[candidate.teamId] = lostSoFar + 1
-                picksPerNewTeam[pickedBy.id] = (picksPerNewTeam[pickedBy.id] ?: 0) + 1
-                roundIdx++
+                if (chosen != null) {
+                    unprotectedPool.remove(chosen)
+                    draftedAssignments[chosen.id] = picker.id
+                    draftedPositionsByTeam.getValue(picker.id).add(chosen.position)
+                    lossesByTeam[chosen.teamId] = (lossesByTeam[chosen.teamId] ?: 0) + 1
+                    picksPerNewTeam[picker.id] = (picksPerNewTeam[picker.id] ?: 0) + 1
+                }
             }
         }
 
         val updatedExistingPlayers = state.players.map { p ->
             val assignedNewTeam = draftedAssignments[p.id]
             if (assignedNewTeam != null) {
-                p.copy(teamId = assignedNewTeam, milestones = (p.milestones + "${state.year} Expansion Draft Pick").distinct())
+                p.copy(teamId = assignedNewTeam, milestones = (p.milestones + "${state.year} Expansion Snake Pick").distinct())
             } else p
         }
 
+        // Fill any remaining positions so every expansion franchise exits with a complete Depth Chart
         var counter = state.players.size + 5000
         val supplementalPlayers = mutableListOf<Player>()
         newTeams.forEach { nt ->
+            val havePos = draftedPositionsByTeam.getValue(nt.id)
+            val missingPositions = sportMeta.positions.filter { it !in havePos }
             val draftedCount = picksPerNewTeam[nt.id] ?: 0
-            val needed = (7 - draftedCount).coerceAtLeast(1)
-            repeat(needed) { slot ->
+            val fillSlots = (missingPositions + sportMeta.positions).take((8 - draftedCount).coerceAtLeast(missingPositions.size))
+            fillSlots.forEachIndexed { slot, pos ->
                 supplementalPlayers += LeagueGenerator.generatePlayer(
                     id = "pl_${counter++}",
                     teamId = nt.id,
-                    position = sportMeta.positions[(draftedCount + slot) % sportMeta.positions.size],
-                    rating = if (slot == 0 && !expansionLotteryBan) 89 else rng.nextInt(70, 82),
+                    position = pos,
+                    rating = if (slot == 0 && !expansionLotteryBan) 86 else rng.nextInt(69, 80),
                     isGenerational = false,
                     playerMakeup = state.playerMakeup,
                     currentYear = state.year,
@@ -326,21 +366,30 @@ object MergerAndExpansionEngine {
             }
         }
 
-        val totalFee = 35.0 * newTeams.size
+        val netFee = (grossBidFees - totalIndemnityCost)
+        val bigMarketDelta = if (overriddenBigMarkets > 0) -20 * overriddenBigMarkets else 0
+        val clubsLabel = newTeams.joinToString(" & ") { "${it.city} ${it.name}" }
+        val indemnityNote = when {
+            totalIndemnityCost > 0.0 -> " • Indemnity -$${totalIndemnityCost.toInt()}M"
+            overriddenBigMarkets > 0 -> " • Exclusivity overridden ($bigMarketDelta Big Mkt)"
+            else -> ""
+        }
         val news = listOf(
             NewsItem(
                 id = "n_mexp_${System.currentTimeMillis()}",
                 year = state.year,
                 week = state.week,
                 category = "BUSINESS",
-                headline = "SIMULTANEOUS EXPANSION DRAFT: ${newTeams.joinToString(" & ") { it.city }} enter (+$${totalFee.toInt()}M; Protect $clampedProtect / Max Loss $clampedMaxLoss)!"
+                headline = "8-ROUND SNAKE EXPANSION: $clubsLabel join (Net +$${netFee.toInt()}M$indemnityNote; Protect $clampedProtect / Max Loss $clampedMaxLoss)!"
             )
         ) + state.newsTicker
 
-        val nextCash = state.leagueCash + totalFee
+        val nextCash = state.leagueCash + netFee
         val updated = state.copy(
             leagueCash = nextCash,
             peakCash = maxOf(state.peakCash, nextCash),
+            peakSalaryCap = maxOf(state.peakSalaryCap, state.salaryCap),
+            bigMarketApproval = (state.bigMarketApproval + bigMarketDelta).coerceIn(0, 100),
             tvHype = (state.tvHype + 5 * newTeams.size).coerceIn(0, 100),
             fanSentiment = (state.fanSentiment + 4).coerceIn(0, 100),
             alignment = state.alignment.copy(
@@ -357,6 +406,10 @@ object MergerAndExpansionEngine {
             openMarketPool = WorldMarkets.refreshOpenMarketPool(state.teams + newTeams, rng),
             newsTicker = news.take(40)
         )
-        return AlignmentEngine.autoRealign(updated)
+        val withMilestone = EndgameEngine.logDynastyMilestone(
+            updated,
+            "Expanded by ${newTeams.size} franchises ($clubsLabel) for net +$${netFee.toInt()}M."
+        )
+        return AlignmentEngine.autoRealign(withMilestone)
     }
 }

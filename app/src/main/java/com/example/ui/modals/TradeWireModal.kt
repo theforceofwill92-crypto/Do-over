@@ -58,11 +58,18 @@ fun TradeWireModal(
                     Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = BroadcastAmber)
                     Spacer(Modifier.width(8.dp))
                     Column {
+                        val deadlineWk = com.example.engine.TradeEngine.tradeDeadlineWeek(league)
+                        val wksLeft = com.example.engine.TradeEngine.weeksUntilDeadline(league)
+                        val deadPassed = com.example.engine.TradeEngine.isDeadlinePassed(league)
                         Text("TRADE WIRE & RUMOR MILL", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                         Text(
-                            text = "${pending.size} pending proposals • ${league.completedTradesCount} trades completed",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary
+                            text = if (deadPassed) {
+                                "🔒 Trade Deadline Passed (Wk $deadlineWk) • ${league.completedTradesCount} completed"
+                            } else {
+                                "⏳ Deadline: $wksLeft Wk${if (wksLeft == 1) "" else "s"} Left (Wk $deadlineWk) • ${pending.size} pending"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (deadPassed) BroadcastRed else if (wksLeft <= 2) BroadcastAmber else BroadcastSky
                         )
                     }
                 }
@@ -167,10 +174,12 @@ private fun TradeProposalCard(
 ) {
     val buyer = league.teams.find { it.id == proposal.buyerTeamId }
     val seller = league.teams.find { it.id == proposal.sellerTeamId }
+    val third = proposal.thirdTeamId?.let { id -> league.teams.find { it.id == id } }
     val borderColor = when {
         proposal.status == "APPROVED" -> BroadcastEmerald.copy(alpha = 0.5f)
         proposal.status == "VETOED" -> BroadcastRed.copy(alpha = 0.5f)
         proposal.isSuperteamBlockbuster -> BroadcastAmber
+        proposal.isThreeTeam -> BroadcastSky
         else -> BroadcastBorder
     }
 
@@ -188,14 +197,24 @@ private fun TradeProposalCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (buyer != null) TeamLogo(team = buyer, size = 28.dp)
-                Text("${proposal.buyerTeamAbbr} ⇄ ${proposal.sellerTeamAbbr}", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                if (seller != null) TeamLogo(team = seller, size = 28.dp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (buyer != null) TeamLogo(team = buyer, size = 26.dp)
+                Text(
+                    text = if (proposal.isThreeTeam && proposal.thirdTeamAbbr != null) {
+                        "${proposal.buyerTeamAbbr} ⇄ ${proposal.sellerTeamAbbr} ⇄ ${proposal.thirdTeamAbbr}"
+                    } else {
+                        "${proposal.buyerTeamAbbr} ⇄ ${proposal.sellerTeamAbbr}"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary
+                )
+                if (seller != null) TeamLogo(team = seller, size = 26.dp)
+                if (third != null) TeamLogo(team = third, size = 26.dp)
             }
             val badgeText = when {
                 proposal.status != "PENDING" -> proposal.status
-                proposal.isSuperteamBlockbuster -> "SUPERTEAM ALERT"
+                proposal.isSuperteamBlockbuster -> "SUPERTEAM"
+                proposal.isThreeTeam -> "3-TEAM"
                 else -> "WK ${proposal.week}"
             }
             val badgeColor = when {
@@ -207,26 +226,47 @@ private fun TradeProposalCard(
             Text(badgeText, style = MaterialTheme.typography.labelSmall, color = badgeColor)
         }
 
-        Text(
-            text = "${proposal.buyerTeamAbbr} receives: " + proposal.buyerIncomingPlayers.joinToString {
-                "${it.playerName} (${it.rating} OVR, $${it.salaryMillions}M)"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = BroadcastEmerald
-        )
-        Text(
-            text = "${proposal.sellerTeamAbbr} receives: " + proposal.sellerIncomingPlayers.joinToString {
-                "${it.playerName} (${it.rating} OVR, $${it.salaryMillions}M)"
-            } + " + ${proposal.draftPicksToSeller} Draft Pick(s)",
-            style = MaterialTheme.typography.bodyMedium,
-            color = BroadcastSky
-        )
-        Text(proposal.rationale, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        if (proposal.summaryLines.isNotEmpty()) {
+            proposal.summaryLines.forEachIndexed { idx, line ->
+                Text(
+                    text = "• $line",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (idx == 0) BroadcastEmerald else if (idx == 1) BroadcastSky else BroadcastAmber
+                )
+            }
+        } else {
+            Text(
+                text = "${proposal.buyerTeamAbbr} receives: " + proposal.buyerIncomingPlayers.joinToString {
+                    "${it.playerName} (${it.rating} OVR, $${it.salaryMillions}M)"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = BroadcastEmerald
+            )
+            Text(
+                text = "${proposal.sellerTeamAbbr} receives: " + proposal.sellerIncomingPlayers.joinToString {
+                    "${it.playerName} (${it.rating} OVR, $${it.salaryMillions}M)"
+                } + " + ${proposal.draftPicksToSeller} Draft Pick(s)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = BroadcastSky
+            )
+        }
+        if (proposal.tradedDraftPicks.isNotEmpty()) {
+            Text(
+                text = "Draft Picks: " + proposal.tradedDraftPicks.joinToString("  •  ") {
+                    com.example.engine.DraftPickEngine.formatPickLabel(it)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = BroadcastSky
+            )
+        }
+        Text(proposal.rationale, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
 
         if (proposal.status == "PENDING") {
+            val deadPassed = com.example.engine.TradeEngine.isDeadlinePassed(league)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onApprove,
+                    enabled = !deadPassed,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -246,7 +286,7 @@ private fun TradeProposalCard(
                     Icon(Icons.Filled.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (proposal.isSuperteamBlockbuster) "Veto (League Reasons)" else "Veto (-10)",
+                        text = if (proposal.isSuperteamBlockbuster) "Veto (-10 U / -10 BM)" else "Veto (-10)",
                         style = MaterialTheme.typography.labelMedium
                     )
                 }

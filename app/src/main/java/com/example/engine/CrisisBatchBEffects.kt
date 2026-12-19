@@ -193,14 +193,28 @@ object CrisisBatchBEffects {
 
         val nextActNum = option.nextAct
         return if (nextActNum != null && crisis.eventKey.isNotBlank() && updated.firedReason == null) {
-            val (_, nextActCrisis) = CrisisBatchBCatalog.triggerBatchBCrisis(
-                key = crisis.eventKey,
-                act = nextActNum,
-                state = updated,
+            val delayWeeks = rng.nextInt(1, 3) // 1 to 2 weeks between acts
+            val pending = PendingCrisisAct(
+                eventKey = crisis.eventKey,
+                title = crisis.title,
+                nextAct = nextActNum,
+                totalActs = crisis.totalActs,
                 contextData = crisis.contextData,
-                rng = rng
+                weeksUntilDue = delayWeeks
             )
-            updated.copy(activeCrisis = nextActCrisis)
+            val devHeadline = NewsItem(
+                id = "n_dev_${crisis.id}_a$nextActNum",
+                year = updated.year,
+                week = updated.week,
+                category = "CRISIS",
+                headline = "DEVELOPING (${crisis.title}): Act $nextActNum of ${crisis.totalActs} escalation expected in $delayWeeks week${if (delayWeeks > 1) "s" else ""}."
+            )
+            val filteredPending = updated.pendingCrisisActs.filterNot { it.eventKey == crisis.eventKey }
+            updated.copy(
+                activeCrisis = null,
+                pendingCrisisActs = filteredPending + pending,
+                newsTicker = (listOf(devHeadline) + updated.newsTicker).take(40)
+            )
         } else {
             // If a solemn crisis concluded its final act, unmute normal ticker after final tribute unless still in same moment
             if (crisis.eventKey == "disaster_draft" || crisis.eventKey == "medical_emergency") {

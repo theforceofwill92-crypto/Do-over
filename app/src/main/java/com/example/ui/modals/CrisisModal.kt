@@ -81,6 +81,13 @@ fun CrisisModal(
                 style = MaterialTheme.typography.bodyLarge,
                 color = TextSecondary
             )
+            if (crisis.stage < crisis.totalActs && crisis.options.any { it.nextAct != null }) {
+                Text(
+                    text = "Fallout from this ruling will develop over the next 1–2 weeks.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BroadcastSky
+                )
+            }
 
             val anomalyNote = flaggedGame?.boxScore?.scandalAnomalyNote
             if (flaggedGame != null && flaggedGame.boxScore != null) {

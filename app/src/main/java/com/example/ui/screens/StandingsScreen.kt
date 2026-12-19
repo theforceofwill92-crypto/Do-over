@@ -1,23 +1,35 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.engine.PostseasonEngine
 import com.example.engine.ScheduleEngine
 import com.example.model.LeagueState
 import com.example.model.ScheduledGame
 import com.example.model.Team
+import com.example.model.displayNickname
+import com.example.ui.components.MatchupCard
 import com.example.ui.components.ScrollableStatsTable
 import com.example.ui.components.StickyTableRow
 import com.example.ui.components.TableColumn
+import com.example.ui.components.TeamLogo
+import com.example.ui.components.TeamsOnByeStrip
 import com.example.ui.theme.*
 import java.util.Locale
 
@@ -28,6 +40,8 @@ fun StandingsScreen(
     onOpenBoxScore: (ScheduledGame) -> Unit,
     onOpenScheduleCustomizer: () -> Unit,
     onToggleSingleTable: () -> Unit = {},
+    onOpenPlayerDetail: (com.example.model.Player) -> Unit = {},
+    onQuickEditTeam: (Team) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedConf by remember(league.alignment.conferences, league.alignment.singleTableStandings) {
@@ -160,7 +174,7 @@ fun StandingsScreen(
                     StickyTableRow(
                         id = t.id,
                         stickyTitle = "${idx + 1}. ${t.city}",
-                        stickySubtitle = "${t.abbreviation} • ${t.conferenceId.take(4).uppercase()}",
+                        stickySubtitle = "${t.abbreviation} • ${t.ownerGroup.personality}",
                         team = t,
                         badgeColor = Color(t.branding.primaryColor),
                         cells = cells,
@@ -177,6 +191,54 @@ fun StandingsScreen(
                         league.teams.find { it.id == teamId }?.let(onOpenTeamDetail)
                     }
                 )
+            }
+            item {
+                Text(
+                    text = "TEAM CARDS & QUICK EDIT",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BroadcastAmber
+                )
+            }
+            items(filteredTeams, key = { "card_${it.id}" }) { t ->
+                val divName = league.alignment.divisions.find { it.id == t.divisionId }?.name ?: t.conferenceId
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BroadcastSurface)
+                        .border(1.dp, BroadcastBorder, RoundedCornerShape(10.dp))
+                        .clickable { onOpenTeamDetail(t) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        TeamLogo(team = t, size = 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "${t.city} ${t.name}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "${t.displayNickname()} • $divName • ${t.wins}-${t.losses}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { onQuickEditTeam(t) },
+                        modifier = Modifier.testTag("edit_team_card_${t.id}")
+                    ) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "Edit ${t.city} ${t.name}",
+                            tint = BroadcastAmber
+                        )
+                    }
+                }
             }
         } else if (viewMode == "SCHEDULE") {
             val allWeeks = league.schedule.map { it.week }.distinct().sorted()
@@ -202,6 +264,16 @@ fun StandingsScreen(
                     ) {
                         Text("Customize Pre-Season Schedule (Swap Byes & Lock Matchups)")
                     }
+                }
+            }
+            if (league.weeklyAwards.isNotEmpty()) {
+                item {
+                    com.example.ui.components.PlayersOfWeekBanner(
+                        awards = league.weeklyAwards,
+                        onClickPlayerId = { pid ->
+                            league.players.find { it.id == pid }?.let(onOpenPlayerDetail)
+                        }
+                    )
                 }
             }
             val weekByeTeams = ScheduleEngine.teamsOnByeForWeek(league, selectedScheduleWeek)

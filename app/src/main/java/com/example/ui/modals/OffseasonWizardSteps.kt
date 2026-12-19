@@ -253,10 +253,13 @@ fun OffseasonStep6To10Content(
     onSignBroadcast: (BroadcastDeal) -> Unit,
     onSignSponsor: (SponsorDeal) -> Unit,
     onRefreshSponsors: () -> Unit,
+    onOpenBroadcastHub: () -> Unit = {},
     onExtendCba: () -> Unit,
     onToggleLeagueRule: (String) -> Unit,
     onVoteSponsorRule: (PendingRuleVote, Boolean) -> Unit,
+    onVoteCommitteeRule: (RuleProposal) -> Unit = {},
     onOpenMultiExpansionModal: () -> Unit,
+    onOpenDivisionEditor: () -> Unit = {},
     onRunAutoRealign: () -> Unit,
     onSetPlayoffPreset: (String) -> Unit,
     onSetFinalsFormat: (String) -> Unit,
@@ -271,6 +274,13 @@ fun OffseasonStep6To10Content(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("BROADCAST & SPONSOR AUCTIONS", style = MaterialTheme.typography.titleMedium, color = BroadcastAmber)
                 Text("TV Hype: ${league.tvHype}% • Sponsor Trust: ${league.sponsorTrust}%", style = MaterialTheme.typography.bodyMedium, color = BroadcastSky)
+                Button(
+                    onClick = onOpenBroadcastHub,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_broadcast_hub_step6_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = BroadcastBg)
+                ) {
+                    Text("Open 3-Tab Broadcast, Sponsor & Naming Hub")
+                }
                 SportsConfig.broadcastCatalog.take(3).forEach { deal ->
                     Row(
                         modifier = Modifier
@@ -359,6 +369,10 @@ fun OffseasonStep6To10Content(
                         }
                     }
                 }
+                OffseasonStep7RulesVoting(
+                    league = league,
+                    onVoteCommitteeRule = onVoteCommitteeRule
+                )
                 SportsConfig.availableRules.take(4).forEach { rule ->
                     val enabled = rule.id in league.alignment.leagueRules
                     Row(
@@ -398,7 +412,7 @@ fun OffseasonStep6To10Content(
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = BroadcastBg)
                 ) {
-                    Text("Open 2–4 Team Expansion Draft & Badge Builder")
+                    Text("Open 2–4 Team Snake Expansion Draft & Badge Builder")
                 }
                 Button(
                     onClick = { onFinishStep(8) },
@@ -412,6 +426,16 @@ fun OffseasonStep6To10Content(
         9 -> {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("REALIGNMENT & PLAYOFF STRUCTURE", style = MaterialTheme.typography.titleMedium, color = BroadcastAmber)
+                Button(
+                    onClick = onOpenDivisionEditor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("open_division_editor_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = BroadcastSky, contentColor = BroadcastBg)
+                ) {
+                    Text("Customize Conferences, Divisions & Teams (1–4/Conf)")
+                }
                 OutlinedButton(
                     onClick = onRunAutoRealign,
                     modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -470,10 +494,11 @@ fun OffseasonStep6To10Content(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("DRAFT LOTTERY, WONDERKIDS & SCHEDULE", style = MaterialTheme.typography.titleMedium, color = BroadcastAmber)
                 Text(
-                    text = "Executes the ${league.year + 1} Rookie Draft Lottery (18% Generational Wonderkid chance), resets team fatigue & records, refreshes 10 open expansion markets, and builds next season's schedule.",
+                    text = "Go live on air for the ${league.year + 1} Draft Lottery Broadcast: inspect exact pre-draw odds, spin the bouncing ball drum, reveal #14 to #1 in reverse order, trigger pick protections & rollovers, and launch the season!",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
+                OffseasonStep10ScoutingBoard(league = league)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -498,7 +523,7 @@ fun OffseasonStep6To10Content(
                         .testTag("wiz_complete_step10_btn"),
                     colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg)
                 ) {
-                    Text("RUN LOTTERY & LAUNCH ${league.year + 1} SEASON", style = MaterialTheme.typography.titleMedium)
+                    Text("GO LIVE: ${league.year + 1} DRAFT LOTTERY BROADCAST", style = MaterialTheme.typography.titleSmall)
                 }
             }
         }

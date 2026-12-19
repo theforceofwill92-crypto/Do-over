@@ -34,6 +34,8 @@ fun DebugEventTesterModal(
     onTriggerIntegrityCollapse: () -> Unit,
     onFastForwardSeason30: () -> Unit,
     onTriggerBatchACrisis: (String) -> Unit,
+    onTriggerDraftLottery: () -> Unit = {},
+    onTriggerDeadlineDay: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -94,6 +96,22 @@ fun DebugEventTesterModal(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastEmerald)
                     ) {
                         Text("Spawn 95 OVR Star", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onTriggerDraftLottery,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_trigger_lottery"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastAmber)
+                    ) {
+                        Text("Draft Lottery Live", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = onTriggerDeadlineDay,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("debug_trigger_deadline"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastRed)
+                    ) {
+                        Text("Deadline Day Live", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

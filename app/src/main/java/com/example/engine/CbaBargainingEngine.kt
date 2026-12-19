@@ -193,9 +193,14 @@ object CbaBargainingEngine {
     }
 
     /**
-     * Applies Batch A crisis special effects and advances Act 1 -> Act 2 -> Act 3 (or custom nextAct).
+     * Applies Batch A crisis special effects and schedules Act 2 / Act 3 1–2 weeks later.
      */
-    fun applyBatchAResolution(state: LeagueState, option: CrisisOption, crisis: ActiveCrisis): LeagueState {
+    fun applyBatchAResolution(
+        state: LeagueState,
+        option: CrisisOption,
+        crisis: ActiveCrisis,
+        rng: kotlin.random.Random = kotlin.random.Random.Default
+    ): LeagueState {
         var updated = state
         when (option.specialEffect) {
             "batcha_force_rev_share" -> {
@@ -308,13 +313,28 @@ object CbaBargainingEngine {
 
         val nextActNum = option.nextAct
         return if (nextActNum != null && crisis.eventKey.isNotBlank() && updated.firedReason == null) {
-            val nextActCrisis = CrisisBatchACatalog.buildAct(
-                key = crisis.eventKey,
-                act = nextActNum,
-                state = updated,
-                contextData = crisis.contextData
+            val delayWeeks = rng.nextInt(1, 3) // 1 to 2 weeks between acts
+            val pending = PendingCrisisAct(
+                eventKey = crisis.eventKey,
+                title = crisis.title,
+                nextAct = nextActNum,
+                totalActs = crisis.totalActs,
+                contextData = crisis.contextData,
+                weeksUntilDue = delayWeeks
             )
-            updated.copy(activeCrisis = nextActCrisis)
+            val devHeadline = NewsItem(
+                id = "n_dev_${crisis.id}_a$nextActNum",
+                year = updated.year,
+                week = updated.week,
+                category = "CRISIS",
+                headline = "DEVELOPING (${crisis.title}): Act $nextActNum of ${crisis.totalActs} escalation expected in $delayWeeks week${if (delayWeeks > 1) "s" else ""}."
+            )
+            val filteredPending = updated.pendingCrisisActs.filterNot { it.eventKey == crisis.eventKey }
+            updated.copy(
+                activeCrisis = null,
+                pendingCrisisActs = filteredPending + pending,
+                newsTicker = (listOf(devHeadline) + updated.newsTicker).take(40)
+            )
         } else {
             updated
         }

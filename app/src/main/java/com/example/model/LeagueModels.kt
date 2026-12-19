@@ -47,6 +47,7 @@ data class LeagueState(
     val players: List<Player> = emptyList(),
     val schedule: List<ScheduledGame> = emptyList(),
     val activeCrisis: ActiveCrisis? = null,
+    val pendingCrisisActs: List<PendingCrisisAct> = emptyList(),
     val newsTicker: List<NewsItem> = emptyList(),
     val hallOfFame: List<HallOfFameEntry> = emptyList(),
     val recordBook: Map<String, RecordEntry> = emptyMap(),
@@ -87,11 +88,23 @@ data class LeagueState(
     val supermaxExceptionActive: Boolean = false,
     val award65GameRuleActive: Boolean = false,
     val disasterDraftPriorityTeamId: String? = null,
-    val retiredJerseyNumbers: List<String> = emptyList()
+    val retiredJerseyNumbers: List<String> = emptyList(),
+    val weeklyAwards: List<WeeklyAwardEntry> = emptyList(),
+    val disciplineCases: List<DisciplineCase> = emptyList(),
+    val freeAgents: List<Player> = emptyList(),
+    val officiating: OfficiatingState = OfficiatingState(),
+    val activeRuleProposals: List<RuleProposal> = emptyList(),
+    val draftProspects: List<Player> = emptyList(),
+    val scoutingReports: Map<String, ScoutingReport> = emptyMap(),
+    val draftPicks: List<DraftPick> = emptyList(),
+    val lastDeadlineDayYear: Int = 0,
+    val dynastyMilestones: List<String> = emptyList(),
+    val peakSalaryCap: Double = 150.0,
+    val trendHistory: List<SeasonTrendSnapshot> = emptyList()
 )
 
 data class ExpansionDraftConfig(
-    val protectionLimit: Int = 4,
+    val protectionLimit: Int = 7,
     val maxLossesPerTeam: Int = 2,
     val expansionLotteryBan: Boolean = true
 )
@@ -245,7 +258,9 @@ data class Team(
     val branding: TeamBranding,
     val cinderellaBuffWeeks: Int = 0,
     val payroll: Double = 120.0,
-    val championships: Int = 0
+    val championships: Int = 0,
+    val ownerGroup: OwnerGroup = OwnerGroup(),
+    val nickname: String = ""
 )
 
 data class PlayerSeasonLog(
@@ -288,8 +303,20 @@ data class Player(
     val careerPrimaryStat: Int = 0,
     val careerSecondaryStat: Int = 0,
     val careerTertiaryStat: Int = 0,
-    val pedTainted: Boolean = false
+    val pedTainted: Boolean = false,
+    val potwCount: Int = 0,
+    val suspensionWeeks: Int = 0,
+    val nickname: String? = null
 )
+
+fun Player.displayNameWithNickname(): String {
+    val nick = nickname?.trim().orEmpty()
+    if (nick.isBlank()) return name
+    val parts = name.trim().split(" ", limit = 2)
+    return if (parts.size == 2) "${parts[0]} \"$nick\" ${parts[1]}" else "$name \"$nick\""
+}
+
+fun Team.displayNickname(): String = nickname.trim().ifBlank { name }
 
 data class PeriodSplit(
     val label: String,
@@ -387,6 +414,15 @@ data class ActiveCrisis(
     val contextData: String = ""
 )
 
+data class PendingCrisisAct(
+    val eventKey: String,
+    val title: String,
+    val nextAct: Int,
+    val totalActs: Int = 3,
+    val contextData: String = "",
+    val weeksUntilDue: Int = 1
+)
+
 data class NewsItem(
     val id: String,
     val year: Int,
@@ -439,5 +475,21 @@ data class LegacyArchiveEntry(
     val endStatus: String, // "RETIRED" | "FIRED"
     val reason: String,
     val legacyScore: Int = 0,
-    val successorArchetype: String? = null
+    val successorArchetype: String? = null,
+    val rankTitle: String = "Cautionary Tale",
+    val peakSalaryCap: Double = 150.0,
+    val franchiseCount: Int = 16,
+    val startYear: Int = 2026
+)
+
+data class SeasonTrendSnapshot(
+    val year: Int,
+    val leagueCash: Double,
+    val salaryCap: Double,
+    val avgOwnerApproval: Int,
+    val unionHappiness: Int,
+    val fanSentiment: Int,
+    val sponsorTrust: Int,
+    val tvHype: Int,
+    val franchiseCount: Int
 )

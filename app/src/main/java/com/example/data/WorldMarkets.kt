@@ -18,6 +18,10 @@ data class WorldMarket(
     val secondaryColor: Long,
     val badgeStyle: String
 ) {
+    val suggestedNickname: String get() = defaultNickname
+
+    val bidFeeMillions: Double get() = WorldMarkets.bidFeeMillions(marketTier)
+
     fun marketTierLabel(): String = when (marketTier) {
         3 -> "big"
         2 -> "medium"
@@ -213,6 +217,17 @@ object WorldMarkets {
     /**
      * Refreshes an active 10-market open pool of available cities not yet hosting a franchise.
      */
+    fun bidFeeMillions(tier: Int): Double = when (tier) {
+        3 -> 60.0
+        2 -> 40.0
+        else -> 25.0
+    }
+
+    fun refreshOpenMarkets(
+        state: com.example.model.LeagueState,
+        rng: Random = Random.Default
+    ): List<String> = refreshOpenMarketPool(state.teams, rng)
+
     fun refreshOpenMarketPool(
         existingTeams: List<Team>,
         rng: Random = Random.Default

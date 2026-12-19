@@ -206,4 +206,60 @@ object AlignmentEngine {
         }
         return mutable
     }
+
+    private fun parseUtcOffset(tz: String): Int {
+        val cleaned = tz.replace("UTC", "").trim()
+        return cleaned.toIntOrNull() ?: -5
+    }
+
+    /**
+     * Real-time alignment audit checking for:
+     * 1. Geographic travel mismatches (mixed continentBloc or >= 4h time-zone spread in a division).
+     * 2. Rival breakups (dual-market / same-city clubs unexpectedly sharing a division or separated inconsistently).
+     */
+    fun evaluateDivisionWarnings(
+        conferences: List<String>,
+        divisions: List<Division>,
+        teams: List<Team>
+    ): List<String> {
+        val warnings = mutableListOf<String>()
+        val teamsByDiv = teams.groupBy { it.divisionId }
+
+        divisions.forEach { div ->
+            val members = teamsByDiv[div.id].orEmpty()
+            if (members.size >= 2) {
+                val blocs = members.map { it.continentBloc }.distinct()
+                if (blocs.size > 1) {
+                    warnings += "Travel Mismatch in ${div.name}: mixes ${blocs.joinToString(" + ")}."
+                }
+                val offsets = members.map { parseUtcOffset(it.timeZoneBelt) }
+                val spread = (offsets.maxOrNull() ?: 0) - (offsets.minOrNull() ?: 0)
+                if (spread >= 4) {
+                    warnings += "Jet-Lag Alert in ${div.name}: ${spread}hr time-zone spread."
+                }
+            }
+        }
+
+        // Check same-city / dual-market rivals
+        teams.groupBy { it.city.trim().lowercase() }
+            .filter { it.value.size > 1 }
+            .forEach { (_, pair) ->
+                val sameDiv = pair.map { it.divisionId }.distinct().size == 1
+                val sameConf = pair.map { it.conferenceId }.distinct().size == 1
+                if (sameDiv) {
+                    warnings += "Rival Warning: ${pair[0].city} franchises share a division (cross-conference split recommended)."
+                } else if (sameConf) {
+                    warnings += "Rival Breakup Alert: ${pair[0].city} co-market clubs sit in the same conference (${pair[0].conferenceId})."
+                }
+            }
+
+        // Check empty conferences or divisions
+        conferences.forEach { conf ->
+            val confDivs = divisions.filter { it.conferenceId == conf }
+            if (confDivs.isEmpty()) {
+                warnings += "Structure Warning: Conference '$conf' has no divisions."
+            }
+        }
+        return warnings
+    }
 }

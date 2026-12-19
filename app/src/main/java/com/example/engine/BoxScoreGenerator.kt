@@ -162,7 +162,9 @@ object BoxScoreGenerator {
         )
         val allStats = (homeStats + awayStats).sortedByDescending { it.gameGrade }
 
+        val nickMap = (homeRoster + awayRoster).associate { it.id to it.displayNameWithNickname() }
         val mvp = allStats.firstOrNull()
+        val mvpDisplayName = mvp?.let { nickMap[it.playerId] ?: it.playerName } ?: "N/A"
         val mvpSummary = if (mvp != null) {
             val h1 = sportMeta.statHeaders[0]
             val h2 = sportMeta.statHeaders[1]
@@ -173,7 +175,8 @@ object BoxScoreGenerator {
         val topStatPlayer = allStats.maxByOrNull { it.stat1 }
         val isRecord = topStatPlayer != null && topStatPlayer.stat1 > recordThreshold
         val recordNote = if (isRecord && topStatPlayer != null) {
-            "NEW LEAGUE RECORD: ${topStatPlayer.playerName} posted ${topStatPlayer.stat1} ${sportMeta.statHeaders[0]}!"
+            val recName = nickMap[topStatPlayer.playerId] ?: topStatPlayer.playerName
+            "NEW LEAGUE RECORD: $recName posted ${topStatPlayer.stat1} ${sportMeta.statHeaders[0]}!"
         } else null
 
         val baseAttendance = when {
@@ -198,7 +201,7 @@ object BoxScoreGenerator {
             homeScore = homeScore,
             awayScore = awayScore,
             mvpPlayerId = mvp?.playerId ?: "",
-            mvpName = mvp?.playerName ?: "N/A",
+            mvpName = mvpDisplayName,
             mvpSummary = mvpSummary,
             attendance = attendance,
             tvViewersMillions = viewers.coerceAtLeast(0.3),

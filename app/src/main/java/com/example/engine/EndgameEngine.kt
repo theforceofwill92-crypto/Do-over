@@ -10,7 +10,10 @@ data class LegacyScoreBreakdown(
     val longevityPts: Int,
     val financePts: Int,
     val harmonyPts: Int,
-    val championshipPts: Int
+    val championshipPts: Int,
+    val expansionPts: Int = 0,
+    val lockoutPenalty: Int = 0,
+    val rankTitle: String = "Cautionary Tale"
 )
 
 object EndgameEngine {
@@ -63,35 +66,60 @@ object EndgameEngine {
         return null
     }
 
+    fun rankTitleFor(score: Int): String = when {
+        score >= 850 -> "Architect of the Modern Game"
+        score >= 650 -> "Hall of Fame Steward"
+        score >= 400 -> "Divisive Power Broker"
+        else -> "Cautionary Tale"
+    }
+
+    fun logDynastyMilestone(state: LeagueState, text: String): LeagueState {
+        val clean = text.trim()
+        if (clean.isEmpty()) return state
+        val stamped = "S${state.year} W${state.week}: $clean"
+        return state.copy(
+            dynastyMilestones = (listOf(stamped) + state.dynastyMilestones).take(80)
+        )
+    }
+
     /**
-     * Computes 0-1000 Legacy Score; if fired, slashes Legacy Score by 40%.
+     * Computes 0-1000 Legacy Score across 5 pillars:
+     * 1. Financial & Salary Cap growth (250 pts)
+     * 2. Championship Rings & Hall of Fame inductions (250 pts)
+     * 3. Global Expansion footprint (200 pts)
+     * 4. Avg Owner/Union/Fan/Sponsor harmony minus consecutive lockout penalties (200 pts)
+     * 5. Tenure bonus (100 pts)
+     * Applies a 40% penalty if fired.
      */
     fun calculateLegacyScore(state: LeagueState, isFired: Boolean): LegacyScoreBreakdown {
+        val peakCap = maxOf(state.peakSalaryCap, state.salaryCap)
+        val cashComponent = ((state.leagueCash.coerceAtLeast(0.0) * 0.45) + (state.peakCash.coerceAtLeast(0.0) * 0.35)).roundToInt()
+        val capGrowthComponent = (((peakCap - 120.0).coerceAtLeast(0.0)) * 0.85).roundToInt()
+        val financePts = (cashComponent + capGrowthComponent).coerceIn(0, 250)
+
+        val ringCount = maxOf(state.championshipRings.size, state.championshipsAwarded)
+        val championshipPts = (ringCount * 7 + state.hallOfFame.size * 8).coerceIn(0, 250)
+
+        val internationalTeams = state.teams.count { !it.country.equals("USA", ignoreCase = true) }
+        val distinctBlocs = state.teams.map { it.continentBloc }.distinct().size
+        val sizeGrowth = (state.teams.size - 10).coerceAtLeast(0)
+        val expansionPts = (
+            sizeGrowth * 6 +
+                internationalTeams * 10 +
+                (distinctBlocs - 1).coerceAtLeast(0) * 28
+            ).coerceIn(0, 200)
+
+        val avgOwner = (state.smallMarketApproval + state.bigMarketApproval) / 2.0
+        val avgHarmony = (avgOwner + state.unionHappiness + state.fanSentiment + state.sponsorTrust) / 4.0
+        val lockoutPenalty = (state.lockoutState.consecutiveCanceledSeasons * 45) + (if (state.lockoutState.active) 20 else 0)
+        val harmonyPts = ((avgHarmony * 2.0).roundToInt() - lockoutPenalty).coerceIn(0, 200)
+
         val seasons = state.seasonsCompleted.coerceAtLeast(if (isFired) 0 else 1)
-        val longevityPts = (seasons * 8.5).roundToInt().coerceIn(0, 250)
+        val longevityPts = ((seasons / 30.0) * 100.0).roundToInt().coerceIn(0, 100)
 
-        val cashBonus = ((state.leagueCash.coerceAtLeast(0.0) * 0.6) + (state.peakCash.coerceAtLeast(0.0) * 0.4)).roundToInt()
-        val financePts = cashBonus.coerceIn(0, 200)
-
-        val avgMeters = (
-            state.smallMarketApproval +
-                state.bigMarketApproval +
-                state.unionHappiness +
-                state.fanSentiment +
-                state.sponsorTrust +
-                state.tvHype
-            ) / 6.0
-        val harmonyPts = (avgMeters * 2.5).roundToInt().coerceIn(0, 250)
-
-        val champPts = (
-            state.championshipsAwarded * 12 +
-                (state.teams.size - 16).coerceAtLeast(0) * 10 +
-                state.hallOfFame.size * 6 +
-                (if (state.cbaYearsLeft > 0) 25 else 0)
-            ).coerceIn(0, 300)
-
-        val raw = (longevityPts + financePts + harmonyPts + champPts).coerceIn(0, 1000)
+        val raw = (financePts + championshipPts + expansionPts + harmonyPts + longevityPts).coerceIn(0, 1000)
         val finalScore = if (isFired) (raw * 0.60).roundToInt().coerceIn(0, 1000) else raw
+
         return LegacyScoreBreakdown(
             rawScore = raw,
             finalScore = finalScore,
@@ -99,7 +127,10 @@ object EndgameEngine {
             longevityPts = longevityPts,
             financePts = financePts,
             harmonyPts = harmonyPts,
-            championshipPts = champPts
+            championshipPts = championshipPts,
+            expansionPts = expansionPts,
+            lockoutPenalty = lockoutPenalty,
+            rankTitle = rankTitleFor(finalScore)
         )
     }
 

@@ -11,10 +11,12 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,6 +85,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
             if (uiState.showLegacyArchive) {
                 LegacyArchiveModal(
                     entries = uiState.legacyArchive,
+                    league = null,
+                    onStartNewDynasty = { viewModel.setShowLegacyArchive(false) },
                     onDismiss = { viewModel.setShowLegacyArchive(false) }
                 )
             }
@@ -119,6 +123,7 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                         CommishTab.DESK -> if (selected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
                         CommishTab.STANDINGS -> if (selected) Icons.Filled.FormatListNumbered else Icons.Outlined.FormatListNumbered
                         CommishTab.PLAYERS -> if (selected) Icons.Filled.Groups else Icons.Outlined.Groups
+                        CommishTab.MEDIA -> if (selected) Icons.Filled.LiveTv else Icons.Outlined.LiveTv
                         CommishTab.OFFICE -> if (selected) Icons.Filled.AccountBalance else Icons.Outlined.AccountBalance
                     }
                     NavigationBarItem(
@@ -149,6 +154,7 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     league = league,
                     onSimWeek = viewModel::simOneWeek,
                     onSimFourWeeks = { viewModel.simWeeks(4) },
+                    onSimToEvent = viewModel::simUntilNextEvent,
                     onOpenBoxScore = viewModel::openBoxScore,
                     onOpenTeamDetail = viewModel::openTeamDetail,
                     onOpenScheduleCustomizer = { viewModel.openScheduleCustomizer(true) },
@@ -160,18 +166,31 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onOpenDebugTester = { viewModel.openDebugEventTester(true) },
                     onOpenCbaSummit = { viewModel.openCbaSummit(true) },
                     onGoToOffice = { viewModel.selectTab(CommishTab.OFFICE) },
-                    onAnnounceRetirement = { viewModel.openRetirementModal(true) }
+                    onAnnounceRetirement = { viewModel.openRetirementModal(true) },
+                    onOpenDisciplineDesk = { viewModel.openDisciplineDesk(true) },
+                    onOpenPlayerDetail = viewModel::openPlayerDetail,
+                    onOpenDeadlineDay = { viewModel.openTradeDeadlineDay(true) }
                 )
                 CommishTab.STANDINGS -> StandingsScreen(
                     league = league,
                     onOpenTeamDetail = viewModel::openTeamDetail,
                     onOpenBoxScore = viewModel::openBoxScore,
                     onOpenScheduleCustomizer = { viewModel.openScheduleCustomizer(true) },
-                    onToggleSingleTable = viewModel::toggleSingleTableStandings
+                    onToggleSingleTable = viewModel::toggleSingleTableStandings,
+                    onOpenPlayerDetail = viewModel::openPlayerDetail,
+                    onQuickEditTeam = viewModel::openQuickEditTeam
                 )
                 CommishTab.PLAYERS -> PlayersScreen(
                     league = league,
                     onOpenPlayerDetail = viewModel::openPlayerDetail
+                )
+                CommishTab.MEDIA -> BroadcastSponsorHubScreen(
+                    league = league,
+                    onSignNegotiatedBroadcast = viewModel::signNegotiatedBroadcast,
+                    onCounterPitchSponsor = viewModel::counterPitchSponsor,
+                    onSignSponsor = viewModel::signSponsorDeal,
+                    onRefreshSponsors = viewModel::refreshSatiricalSponsors,
+                    onSignNamingRights = viewModel::signTeamNamingRights
                 )
                 CommishTab.OFFICE -> FrontOfficeScreen(
                     league = league,
@@ -194,7 +213,11 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onOpenMergerModal = { viewModel.openMergerModal(true) },
                     onRunAutoRealign = viewModel::runAutoRealignment,
                     onRetireDynasty = { viewModel.openRetirementModal(true) },
-                    onOpenDevDrawer = { viewModel.openDebugEventTester(true) }
+                    onOpenDevDrawer = { viewModel.openDebugEventTester(true) },
+                    onUpgradeReplayTech = viewModel::upgradeReplayTech,
+                    onAdjustRefPay = viewModel::adjustRefereePay,
+                    onReprimandCrew = viewModel::reprimandRefCrew,
+                    onGoToMediaHub = { viewModel.selectTab(CommishTab.MEDIA) }
                 )
             }
         }
@@ -227,6 +250,11 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onTriggerIntegrityCollapse = viewModel::debugTriggerIntegrityCollapse,
                 onFastForwardSeason30 = viewModel::debugFastForwardSeason30,
                 onTriggerBatchACrisis = viewModel::triggerDebugBatchACrisis,
+                onTriggerDraftLottery = {
+                    viewModel.openDebugEventTester(false)
+                    viewModel.openDraftLotteryBroadcast()
+                },
+                onTriggerDeadlineDay = { viewModel.openTradeDeadlineDay(true) },
                 onDismiss = { viewModel.openDebugEventTester(false) }
             )
         }
@@ -263,6 +291,49 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
             RulesCommitteeModal(
                 league = league,
                 onVoteSponsorRule = viewModel::voteOnSponsorRule
+            )
+        }
+        uiState.draftNightSession != null -> {
+            RookieDraftNightModal(
+                league = league,
+                session = uiState.draftNightSession!!,
+                onSimNextPick = viewModel::draftSimNextPick,
+                onDraftSpecificProspect = viewModel::draftSelectProspect,
+                onSimToNextTrade = viewModel::draftSimToNextTrade,
+                onSimRestOfDraft = viewModel::draftSimRestOfDraft,
+                onAcceptTradeUp = viewModel::draftAcceptTradeUp,
+                onDeclineTradeUp = viewModel::draftDeclineTradeUp,
+                onFinalizeDraft = viewModel::finalizeDraftNight,
+                onDismiss = viewModel::dismissDraftNight
+            )
+        }
+        uiState.showBroadcastHubModal -> {
+            BroadcastSponsorHubModal(
+                league = league,
+                onSignNegotiatedBroadcast = viewModel::signNegotiatedBroadcast,
+                onCounterPitchSponsor = viewModel::counterPitchSponsor,
+                onSignSponsor = viewModel::signSponsorDeal,
+                onRefreshSponsors = viewModel::refreshSatiricalSponsors,
+                onSignNamingRights = viewModel::signTeamNamingRights,
+                onDismiss = { viewModel.openBroadcastHubModal(false) }
+            )
+        }
+        uiState.pendingLotteryResult != null -> {
+            DraftLotteryModal(
+                league = league,
+                result = uiState.pendingLotteryResult!!,
+                onFinalizeAndLaunchSeason = { result -> viewModel.launchRookieDraftNight(result) },
+                onCancel = viewModel::dismissDraftLotteryBroadcast
+            )
+        }
+        uiState.showTradeDeadlineDay -> {
+            TradeDeadlineDayModal(
+                league = league,
+                onApproveTrade = viewModel::approveTrade,
+                onVetoTrade = viewModel::vetoTrade,
+                onGenerateLiveTrade = viewModel::generateLiveDeadlineTrade,
+                onResolveOwnerCall = viewModel::resolveOwnerInterferenceCall,
+                onCloseBroadcast = { viewModel.openTradeDeadlineDay(false) }
             )
         }
         uiState.showTradeWire -> {
@@ -336,12 +407,49 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onDismiss = { viewModel.openBoxScore(null) }
             )
         }
+        uiState.quickEditTeam != null -> {
+            InlineTeamEditDialog(
+                team = uiState.quickEditTeam!!,
+                onSave = viewModel::updateTeamQuickIdentity,
+                onDismiss = { viewModel.openQuickEditTeam(null) }
+            )
+        }
+        uiState.showDivisionEditor -> {
+            DivisionEditorModal(
+                league = league,
+                onSaveAlignment = viewModel::saveCustomAlignment,
+                onDismiss = { viewModel.openDivisionEditor(false) }
+            )
+        }
         uiState.selectedPlayerDetail != null -> {
             PlayerDetailModal(
                 player = uiState.selectedPlayerDetail!!,
                 league = league,
                 onInterveneFlightRisk = viewModel::interveneFlightRisk,
+                onUpdatePlayerNickname = viewModel::updatePlayerNickname,
                 onDismiss = { viewModel.openPlayerDetail(null) }
+            )
+        }
+        uiState.showDisciplineDesk -> {
+            DisciplineDeskModal(
+                league = league,
+                onRuleCase = viewModel::ruleOnDisciplineCase,
+                onDismiss = { viewModel.openDisciplineDesk(false) }
+            )
+        }
+        uiState.depthChartTeam != null -> {
+            TeamDepthChartModal(
+                team = uiState.depthChartTeam!!,
+                league = league,
+                onOpenPlayer = { player ->
+                    viewModel.openDepthChart(null)
+                    viewModel.openPlayerDetail(player)
+                },
+                onOpenTeamDossier = { team ->
+                    viewModel.openDepthChart(null)
+                    viewModel.openTeamDetail(team)
+                },
+                onDismiss = { viewModel.openDepthChart(null) }
             )
         }
         uiState.selectedTeamDetail != null -> {
@@ -352,6 +460,13 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onSellTeam = viewModel::sellLeagueOwnedTeam,
                 onSignNamingRights = viewModel::signTeamNamingRights,
                 onOpenRebrand = { team, isRelocation -> viewModel.openRebrandEditor(team, isRelocation) },
+                onOpenDepthChart = { team ->
+                    viewModel.openTeamDetail(null)
+                    viewModel.openDepthChart(team)
+                },
+                onQuickEditTeam = { team ->
+                    viewModel.openQuickEditTeam(team)
+                },
                 onOpenPlayer = { player ->
                     viewModel.openTeamDetail(null)
                     viewModel.openPlayerDetail(player)
@@ -366,6 +481,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
         uiState.showLegacyArchive -> {
             LegacyArchiveModal(
                 entries = uiState.legacyArchive,
+                league = league,
+                onStartNewDynasty = viewModel::startNewDynastyReset,
                 onDismiss = { viewModel.setShowLegacyArchive(false) }
             )
         }
@@ -382,17 +499,20 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onSignBroadcast = viewModel::signBroadcastDeal,
                 onSignSponsor = viewModel::signSponsorDeal,
                 onRefreshSponsors = viewModel::refreshSatiricalSponsors,
+                onOpenBroadcastHub = { viewModel.openBroadcastHubModal(true) },
                 onExtendCba = viewModel::negotiateEarlyCbaExtension,
                 onToggleLeagueRule = viewModel::toggleLeagueRule,
                 onVoteSponsorRule = viewModel::voteOnSponsorRule,
+                onVoteCommitteeRule = viewModel::voteOnCommitteeRule,
                 onOpenMultiExpansionModal = { viewModel.openMultiExpansionModal(true) },
+                onOpenDivisionEditor = { viewModel.openDivisionEditor(true) },
                 onRunAutoRealign = viewModel::runAutoRealignment,
                 onSetPlayoffPreset = viewModel::setPlayoffPreset,
                 onSetFinalsFormat = viewModel::setFinalsFormat,
                 onToggleSingleTable = viewModel::toggleSingleTableStandings,
                 onToggleExpansionLotteryBan = viewModel::toggleExpansionLotteryBan,
                 onFinishStep = viewModel::finishOffseasonStep,
-                onCompleteStep10 = viewModel::completeOffseasonStep10
+                onCompleteStep10 = viewModel::openDraftLotteryBroadcast
             )
         }
     }

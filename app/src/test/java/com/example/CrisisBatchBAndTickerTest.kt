@@ -88,26 +88,52 @@ class CrisisBatchBAndTickerTest {
         val seededRecords = state.recordBook + ("season_1" to state.recordBook.getValue("season_1").copy(holderName = mvp.name, value = 220))
         state = state.copy(players = seededPlayers, recordBook = seededRecords)
 
-        // 1. PED Record Scandal -> Act 2 void records flags Career Card and vacates season_1
+        fun advanceToNextBatchBAct(startState: com.example.model.LeagueState, expectedKey: String, expectedAct: Int, rng: Random): com.example.model.LeagueState {
+            assertNull(startState.activeCrisis)
+            val pending = startState.pendingCrisisActs.find { it.eventKey == expectedKey && it.nextAct == expectedAct }
+            assertNotNull("Expected pending act $expectedAct for $expectedKey", pending)
+            assertTrue("Inter-act delay must be 1..2 weeks, was ${pending!!.weeksUntilDue}", pending.weeksUntilDue in 1..2)
+            var cur = startState
+            var waited = 0
+            while (waited < 4) {
+                cur = SimEngine.advanceWeek(cur, rng)
+                waited++
+                val ac = cur.activeCrisis
+                if (ac != null && ac.eventKey == expectedKey && ac.stage == expectedAct) {
+                    assertEquals(pending.weeksUntilDue, waited)
+                    return cur
+                } else if (ac != null) {
+                    cur = SimEngine.applyCrisisResolution(cur, ac.options.first(), rng)
+                }
+            }
+            throw AssertionError("Act $expectedAct for $expectedKey did not trigger in 1-2 weeks")
+        }
+
+        // 1. PED Record Scandal -> Act 2 void records flags Career Card and vacates season_1 (with 1-2 week inter-act spacing)
         val (pedPrep, pedAct1) = CrisisBatchBCatalog.triggerBatchBCrisis("ped_record_scandal", 1, state, "", Random(10L))
-        val pedAct2State = SimEngine.applyCrisisResolution(pedPrep.copy(activeCrisis = pedAct1), pedAct1.options[0])
+        val pedWait2 = SimEngine.applyCrisisResolution(pedPrep.copy(activeCrisis = pedAct1), pedAct1.options[0], Random(10L))
+        val pedAct2State = advanceToNextBatchBAct(pedWait2, "ped_record_scandal", 2, Random(10L))
         assertEquals(2, pedAct2State.activeCrisis?.stage)
-        val pedAct3State = SimEngine.applyCrisisResolution(pedAct2State, pedAct2State.activeCrisis!!.options[0]) // Void & flag
-        val flaggedMvp = pedAct3State.players.find { it.id == mvp.id }!!
+        val pedWait3 = SimEngine.applyCrisisResolution(pedAct2State, pedAct2State.activeCrisis!!.options[0], Random(11L)) // Void & flag
+        val flaggedMvp = pedWait3.players.find { it.id == mvp.id }!!
         assertTrue(flaggedMvp.pedTainted)
         assertTrue(flaggedMvp.seasonLogs.last().isTainted)
-        assertTrue(pedAct3State.recordBook["season_1"]?.holderName?.contains("VACATED") == true)
-        val pedDone = SimEngine.applyCrisisResolution(pedAct3State, pedAct3State.activeCrisis!!.options[0])
+        assertTrue(pedWait3.recordBook["season_1"]?.holderName?.contains("VACATED") == true)
+        val pedAct3State = advanceToNextBatchBAct(pedWait3, "ped_record_scandal", 3, Random(11L))
+        val pedDone = SimEngine.applyCrisisResolution(pedAct3State, pedAct3State.activeCrisis!!.options[0], Random(12L))
         assertNull(pedDone.activeCrisis)
+        assertTrue(pedDone.pendingCrisisActs.isEmpty())
 
         // 2. Concussion Science Arc -> Act 3 sets concussionProtocolActive = true
         val (concPrep, concAct1) = CrisisBatchBCatalog.triggerBatchBCrisis("concussion_science_arc", 1, pedDone, "", Random(11L))
-        val conc2 = SimEngine.applyCrisisResolution(concPrep.copy(activeCrisis = concAct1), concAct1.options[0])
-        val conc3 = SimEngine.applyCrisisResolution(conc2, conc2.activeCrisis!!.options[0])
-        val concDone = SimEngine.applyCrisisResolution(conc3, conc3.activeCrisis!!.options[0])
+        val concWait2 = SimEngine.applyCrisisResolution(concPrep.copy(activeCrisis = concAct1), concAct1.options[0], Random(11L))
+        val conc2 = advanceToNextBatchBAct(concWait2, "concussion_science_arc", 2, Random(11L))
+        val concWait3 = SimEngine.applyCrisisResolution(conc2, conc2.activeCrisis!!.options[0], Random(12L))
+        val conc3 = advanceToNextBatchBAct(concWait3, "concussion_science_arc", 3, Random(12L))
+        val concDone = SimEngine.applyCrisisResolution(conc3, conc3.activeCrisis!!.options[0], Random(13L))
         assertTrue(concDone.concussionProtocolActive)
 
-        // 3. Disaster Draft -> mutes tabloid news, executes 1-player-cap restocking draft, grants #1 pick
+        // 3. Disaster Draft -> mutes tabloid news across acts, executes 1-player-cap restocking draft, grants #1 pick
         val (disPrep, disAct1) = CrisisBatchBCatalog.triggerBatchBCrisis("disaster_draft", 1, concDone, "", Random(12L))
         assertTrue(disPrep.solemnNewsMuted)
         assertTrue(SportsTalkTickerEngine.isSolemnActive(disPrep.copy(activeCrisis = disAct1)))
@@ -115,20 +141,25 @@ class CrisisBatchBAndTickerTest {
 
         val targetTeamId = disAct1.affectedTeamId!!
         val initialRosterCount = disPrep.players.count { it.teamId == targetTeamId }
-        val dis2 = SimEngine.applyCrisisResolution(disPrep.copy(activeCrisis = disAct1), disAct1.options[0])
-        val dis3 = SimEngine.applyCrisisResolution(dis2, dis2.activeCrisis!!.options[0]) // Execute 1-player-cap restocking draft
-        val afterRestockCount = dis3.players.count { it.teamId == targetTeamId }
+        val disWait2 = SimEngine.applyCrisisResolution(disPrep.copy(activeCrisis = disAct1), disAct1.options[0], Random(12L))
+        assertTrue(disWait2.solemnNewsMuted)
+        val dis2 = advanceToNextBatchBAct(disWait2, "disaster_draft", 2, Random(12L))
+        val disWait3 = SimEngine.applyCrisisResolution(dis2, dis2.activeCrisis!!.options[0], Random(13L)) // Execute 1-player-cap restocking draft
+        val afterRestockCount = disWait3.players.count { it.teamId == targetTeamId }
         assertTrue("Affected club should receive restocked players", afterRestockCount > initialRosterCount)
-        val disDone = SimEngine.applyCrisisResolution(dis3, dis3.activeCrisis!!.options[0]) // Grant #1 pick
+        val dis3 = advanceToNextBatchBAct(disWait3, "disaster_draft", 3, Random(13L))
+        val disDone = SimEngine.applyCrisisResolution(dis3, dis3.activeCrisis!!.options[0], Random(14L)) // Grant #1 pick
         assertEquals(targetTeamId, disDone.disasterDraftPriorityTeamId)
         assertFalse(disDone.solemnNewsMuted)
 
         // 4. Medical Emergency -> mutes ticker and retires jersey on cardiac mandate
         val (medPrep, medAct1) = CrisisBatchBCatalog.triggerBatchBCrisis("medical_emergency", 1, disDone, "", Random(13L))
         assertTrue(SportsTalkTickerEngine.isSolemnActive(medPrep.copy(activeCrisis = medAct1)))
-        val med2 = SimEngine.applyCrisisResolution(medPrep.copy(activeCrisis = medAct1), medAct1.options[0])
-        val med3 = SimEngine.applyCrisisResolution(med2, med2.activeCrisis!!.options[0])
-        val medDone = SimEngine.applyCrisisResolution(med3, med3.activeCrisis!!.options[0])
+        val medWait2 = SimEngine.applyCrisisResolution(medPrep.copy(activeCrisis = medAct1), medAct1.options[0], Random(13L))
+        val med2 = advanceToNextBatchBAct(medWait2, "medical_emergency", 2, Random(13L))
+        val medWait3 = SimEngine.applyCrisisResolution(med2, med2.activeCrisis!!.options[0], Random(14L))
+        val med3 = advanceToNextBatchBAct(medWait3, "medical_emergency", 3, Random(14L))
+        val medDone = SimEngine.applyCrisisResolution(med3, med3.activeCrisis!!.options[0], Random(15L))
         assertTrue(medDone.retiredJerseyNumbers.isNotEmpty())
         assertFalse(medDone.solemnNewsMuted)
     }

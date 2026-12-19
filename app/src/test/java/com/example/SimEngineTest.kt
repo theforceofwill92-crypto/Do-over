@@ -714,7 +714,7 @@ class SimEngineTest {
         val afterVeto = com.example.engine.TradeEngine.vetoTrade(stateWithTrade, targetId)
         assertEquals("VETOED", afterVeto.tradeProposals.first { it.id == targetId }.status)
         assertEquals((stateWithTrade.unionHappiness - 10).coerceIn(0, 100), afterVeto.unionHappiness)
-        assertEquals((stateWithTrade.smallMarketApproval - 10).coerceIn(0, 100), afterVeto.smallMarketApproval)
+        assertEquals((stateWithTrade.bigMarketApproval - 10).coerceIn(0, 100), afterVeto.bigMarketApproval)
 
         val afterApprove = com.example.engine.TradeEngine.approveTrade(stateWithTrade, targetId)
         assertEquals("APPROVED", afterApprove.tradeProposals.first { it.id == targetId }.status)

@@ -24,33 +24,51 @@ object LeagueGenerator {
         playerMakeup: String,
         eraId: String,
         archetype: String,
-        seed: Long = System.currentTimeMillis()
+        seed: Long = System.currentTimeMillis(),
+        customStartCash: Double? = null,
+        customSalaryCap: Double? = null,
+        customRevenueSharing: Int = 20,
+        customTeamCount: Int? = null
     ): LeagueState {
         val rng = Random(seed)
         val sportMeta = SportsConfig.sports[sport] ?: SportsConfig.sports.getValue("football")
         val eraMeta = SportsConfig.eras.find { it.id == eraId } ?: SportsConfig.eras[2]
+        val effectiveTeamCount = (customTeamCount ?: eraMeta.teamCount).coerceIn(6, 28)
+        val effectiveSalaryCap = (customSalaryCap ?: eraMeta.salaryCap).coerceAtLeast(5.0)
+        val effectiveStartCashBase = customStartCash ?: eraMeta.startCash
 
         val cityPool: List<CityTemplate> = if (eraMeta.isGlobal) {
-            (NamePools.northAmericaCities.take(16) + NamePools.globalCities).take(eraMeta.teamCount)
+            val naTarget = effectiveTeamCount / 2
+            val ovPicked = NamePools.globalCities.take((effectiveTeamCount - naTarget).coerceAtLeast(0))
+            val naPicked = NamePools.northAmericaCities.take(effectiveTeamCount - ovPicked.size)
+            (naPicked + ovPicked).take(effectiveTeamCount)
         } else {
-            NamePools.northAmericaCities.take(eraMeta.teamCount)
+            NamePools.northAmericaCities.take(effectiveTeamCount)
         }
 
         val conferences = if (eraMeta.isGlobal) listOf("North America", "Overseas") else listOf("National", "American")
-        val divisions = listOf(
-            Division("div_0", "${conferences[0]} East", conferences[0], "NA_East"),
-            Division("div_1", "${conferences[0]} West", conferences[0], "NA_West"),
-            Division("div_2", "${conferences[1]} Europe", conferences[1], if (eraMeta.isGlobal) "Europe" else "NA_Central"),
-            Division("div_3", "${conferences[1]} Asia-Pac", conferences[1], if (eraMeta.isGlobal) "AsiaPac" else "NA_West")
-        )
+        val isCompactLeague = effectiveTeamCount <= 10
+        val divisions = if (isCompactLeague) {
+            listOf(
+                Division("div_0", "${conferences[0]} Division", conferences[0], "NorthAmerica"),
+                Division("div_1", "${conferences[1]} Division", conferences[1], if (eraMeta.isGlobal) "Europe" else "NorthAmerica")
+            )
+        } else {
+            listOf(
+                Division("div_0", "${conferences[0]} East", conferences[0], "NA_East"),
+                Division("div_1", "${conferences[0]} West", conferences[0], "NA_West"),
+                Division("div_2", "${conferences[1]} Europe", conferences[1], if (eraMeta.isGlobal) "Europe" else "NA_Central"),
+                Division("div_3", "${conferences[1]} Asia-Pac", conferences[1], if (eraMeta.isGlobal) "AsiaPac" else "NA_West")
+            )
+        }
 
         val teams = cityPool.mapIndexed { idx, tpl ->
-            val confIdx = if (eraMeta.isGlobal) {
+            val confIdx = if (eraMeta.isGlobal && !isCompactLeague) {
                 if (tpl.continentBloc.startsWith("NA")) 0 else 1
             } else {
                 idx % 2
             }
-            val divIdx = (confIdx * 2) + ((idx / 2) % 2)
+            val divIdx = if (isCompactLeague) confIdx else (confIdx * 2) + ((idx / 2) % 2)
             val conf = conferences[confIdx]
             val div = divisions[divIdx]
             val coach = HeadCoach(
@@ -85,9 +103,11 @@ object LeagueGenerator {
                 headCoach = coach,
                 branding = NamePools.toBranding(tpl),
                 payroll = run {
-                    val basePay = (eraMeta.salaryCap * (0.75 + rng.nextDouble() * 0.35)).toInt().toDouble()
+                    val basePay = (effectiveSalaryCap * (0.75 + rng.nextDouble() * 0.35)).toInt().toDouble()
                     if (tpl.country != "USA") ((basePay * 1.08) * 10.0).roundToInt() / 10.0 else basePay
-                }
+                },
+                ownerGroup = com.example.data.OwnerProfiles.generateOwnerGroup(tpl.city, tpl.marketTier, idx, rng),
+                nickname = tpl.nickname
             )
         }
 
@@ -153,7 +173,19 @@ object LeagueGenerator {
             )
         )
 
-        val startCash = eraMeta.startCash + cashBonus
+        val startCash = effectiveStartCashBase + cashBonus
+        val initialFreeAgents = RosterDepthEngine.generateFreeAgentPool(
+            sport = sport,
+            playerMakeup = playerMakeup,
+            currentYear = eraMeta.startYear,
+            count = 16,
+            rng = rng
+        )
+        val initialOfficiating = if (eraId == "futuristic_2050") {
+            OfficiatingState(crewQuality = 88, replayTech = "Hawk-Eye / Sky Judge", refUnionHappiness = 82)
+        } else {
+            OfficiatingState(crewQuality = 70, replayTech = "Standard", refUnionHappiness = 70)
+        }
         val baseState = LeagueState(
             commissionerName = commissionerName.ifBlank { "Alex Vance" },
             leagueName = leagueName.ifBlank { "Premier Pro League" },
@@ -166,7 +198,8 @@ object LeagueGenerator {
             seasonsCompleted = 0,
             leagueCash = startCash,
             peakCash = startCash,
-            salaryCap = eraMeta.salaryCap,
+            salaryCap = effectiveSalaryCap,
+            revenueSharingRate = customRevenueSharing.coerceIn(10, 50),
             smallMarketApproval = smStart,
             bigMarketApproval = bmStart,
             unionHappiness = unionStart,
@@ -194,13 +227,20 @@ object LeagueGenerator {
             },
             teams = teams,
             players = players,
+            freeAgents = initialFreeAgents,
+            officiating = initialOfficiating,
+            activeRuleProposals = com.example.data.RulesPool.getCommitteeSlate(sport),
             schedule = emptyList(),
             newsTicker = initNews,
             recordBook = defaultRecordBook(sportMeta),
             availableSatiricalSponsors = com.example.data.SatiricalBrandGenerator.generateSponsorSlate(rng),
             openMarketPool = com.example.data.WorldMarkets.refreshOpenMarketPool(teams, rng)
         )
-        val aligned = AlignmentEngine.autoRealign(baseState, isGlobalStart = eraMeta.isGlobal)
+        val aligned = if (isCompactLeague) {
+            baseState
+        } else {
+            AlignmentEngine.autoRealign(baseState, isGlobalStart = eraMeta.isGlobal)
+        }
         val schedule = ScheduleEngine.generateRegularSchedule(
             teams = aligned.teams,
             players = aligned.players,
@@ -214,7 +254,17 @@ object LeagueGenerator {
             sport = sport,
             commishName = commissionerName.ifBlank { "Alex Vance" }
         )
-        return aligned.copy(schedule = schedule, newsTicker = initNews, sportsTalkFeed = initialTalk)
+        val initialPicks = DraftPickEngine.ensureLeaguePicks(
+            teams = aligned.teams,
+            baseYear = eraMeta.startYear,
+            existingPicks = emptyList()
+        )
+        return aligned.copy(
+            schedule = schedule,
+            newsTicker = initNews,
+            sportsTalkFeed = initialTalk,
+            draftPicks = initialPicks
+        )
     }
 
     fun generatePlayer(

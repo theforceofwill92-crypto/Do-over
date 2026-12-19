@@ -60,13 +60,18 @@ object OffseasonEngine {
             state.openMarketPool
         }
 
-        return state.copy(
-            leagueCash = cashAfterIns,
-            leagueInsurance = state.leagueInsurance.copy(
+        val (prospects, reports) = ScoutingGenerator.generateDraftClass(audited, size = 8, rng = rng)
+        val ruleSlate = com.example.data.RulesPool.getCommitteeSlate(audited.sport)
+
+        return audited.copy(
+            leagueInsurance = audited.leagueInsurance.copy(
                 annualPremium = premium,
-                rateHikeYears = (state.leagueInsurance.rateHikeYears - 1).coerceAtLeast(0)
+                rateHikeYears = (audited.leagueInsurance.rateHikeYears - 1).coerceAtLeast(0)
             ),
             openMarketPool = refreshedMarkets,
+            activeRuleProposals = ruleSlate,
+            draftProspects = prospects,
+            scoutingReports = reports,
             offseasonWizard = OffseasonWizardState(
                 active = true,
                 currentStep = 1,
@@ -122,7 +127,7 @@ object OffseasonEngine {
             }
         }
 
-        return state.copy(
+        val minted = state.copy(
             recordBook = updatedRecords,
             championshipRings = rings,
             offseasonWizard = state.offseasonWizard.copy(
@@ -131,6 +136,12 @@ object OffseasonEngine {
                 currentStep = 2
             )
         )
+        return if (champRecord != null) {
+            EndgameEngine.logDynastyMilestone(
+                minted,
+                "Minted ${champRecord.year} Championship Ring for ${champRecord.teamName} (MVP: ${champRecord.mvpName})."
+            )
+        } else minted
     }
 
     // Step 2: Hall of Fame Ballot
@@ -160,11 +171,14 @@ object OffseasonEngine {
             news.add(0, NewsItem("n_hof_wiz_${player.id}", state.year, state.week, "HOF", "HALL OF FAME: ${player.name} ($teamAbbr) voted into the Hall of Fame!"))
         }
 
-        return state.copy(
+        val nextState = state.copy(
             hallOfFame = hof,
             newsTicker = news.take(40),
             offseasonWizard = wiz.copy(hofInductedIds = nextInducted, hofDeferredIds = nextDeferred)
         )
+        return if (induct) {
+            EndgameEngine.logDynastyMilestone(nextState, "Inducted ${player.name} ($teamAbbr) into the Hall of Fame.")
+        } else nextState
     }
 
     fun finishStep2Hof(state: LeagueState): LeagueState {
@@ -309,40 +323,90 @@ object OffseasonEngine {
     // Step 10: Rookie Draft Lottery, Generational Prospects & Launch Next Season
     fun completeStep10AndLaunchNextSeason(
         state: LeagueState,
-        rng: Random = Random.Default
+        rng: Random = Random.Default,
+        lotteryResult: DraftLotteryResult? = null,
+        draftSession: RookieDraftNightSession? = null
     ): LeagueState {
         val nextYear = state.year + 1
         val sportMeta = SportsConfig.sports[state.sport] ?: SportsConfig.sports.getValue("football")
-        val nextPlayers = state.players.toMutableList()
+        val nextPlayers = state.players.map { p ->
+            val movedTo = draftSession?.rosterUpdates?.get(p.id)
+            if (movedTo != null) p.copy(teamId = movedTo, morale = (p.morale + 6).coerceIn(40, 99)) else p
+        }.toMutableList()
         val news = state.newsTicker.toMutableList()
 
-        // 18% Generational Wonderkid Draft Spawn (respecting disasterDraftPriorityTeamId & expansionLotteryBan)
+        val resolvedLottery = draftSession?.lotteryResult ?: lotteryResult ?: DraftPickEngine.drawLottery(state, rng)
+        val (updatedDraftPicks, protectionNews) = if (draftSession != null) {
+            val remaining = draftSession.updatedDraftPicks.filter { it.year > nextYear }
+            DraftPickEngine.ensureLeaguePicks(state.teams, nextYear, remaining) to
+                draftSession.tradeNews.mapIndexed { idx, line ->
+                    NewsItem("n_drn_${nextYear}_$idx", nextYear, 1, "BUSINESS", line)
+                }
+        } else {
+            DraftPickEngine.resolveAndRolloverPicks(state, resolvedLottery)
+        }
+        news.addAll(0, protectionNews)
+
         var wonderkidCrisis: ActiveCrisis? = null
-        val priorityClub = state.disasterDraftPriorityTeamId?.let { pid -> state.teams.find { it.id == pid } }
-        if ((rng.nextDouble() < 0.18 || priorityClub != null) && state.teams.isNotEmpty()) {
-            val lotteryClub = priorityClub ?: state.teams
-                .filter { !(state.alignment.expansionLotteryBan && it.stadiumStatus == "Expansion_Temp") }
-                .minByOrNull { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
-                ?: state.teams.first()
-            val wk = LeagueGenerator.generatePlayer(
-                id = "pl_wk_${nextYear}_${nextPlayers.size + 100}",
-                teamId = lotteryClub.id,
-                position = sportMeta.positions.first(),
-                rating = rng.nextInt(89, 95),
-                isGenerational = true,
-                playerMakeup = state.playerMakeup,
-                currentYear = nextYear,
-                rng = rng,
-                slotIndex = 0
-            ).copy(age = 19, draftYear = nextYear, draftPick = 1, milestones = listOf("$nextYear #1 Wonderkid"))
-            nextPlayers += wk
-            news.add(0, NewsItem("n_wk_$nextYear", nextYear, 1, "GAME", "WONDERKID ARRIVES: ${wk.name} (${wk.rating} OVR) drafted #1 by ${lotteryClub.city} (+15 Hype)!"))
-            wonderkidCrisis = TalentRivalCrisisBuilders.buildTankAThonCrisis(nextYear, wk.name, lotteryClub.abbreviation)
+        if (draftSession != null) {
+            nextPlayers.addAll(draftSession.draftedPlayers)
+            val draftedWk = draftSession.draftedPlayers.firstOrNull { it.isGenerational }
+            if (draftedWk != null) {
+                val wkAbbr = state.teams.find { it.id == draftedWk.teamId }?.abbreviation ?: "PRO"
+                news.add(0, NewsItem("n_wk_$nextYear", nextYear, 1, "GAME", "WONDERKID ARRIVES: ${draftedWk.name} (${draftedWk.rating} OVR) drafted #${draftedWk.draftPick} by $wkAbbr (+15 Hype)!"))
+                wonderkidCrisis = TalentRivalCrisisBuilders.buildTankAThonCrisis(nextYear, draftedWk.name, wkAbbr)
+            }
+        } else {
+            // Determine #1 pick winner (honoring resolved pick protection & traded ownership)
+            val numberOneTeamId = resolvedLottery.reveals.firstOrNull { it.pickNumber == 1 }?.winningTeamId
+            val numberOneClub = numberOneTeamId?.let { id -> state.teams.find { it.id == id } }
+                ?: state.disasterDraftPriorityTeamId?.let { pid -> state.teams.find { it.id == pid } }
+                ?: state.teams
+                    .filter { !(state.alignment.expansionLotteryBan && it.stadiumStatus == "Expansion_Temp") }
+                    .minByOrNull { it.wins * 1000 + (it.pointsFor - it.pointsAgainst) }
+                ?: state.teams.firstOrNull()
+
+            val boardWonderkid = state.draftProspects.firstOrNull { it.isGenerational }
+            val shouldSpawnWonderkid = boardWonderkid != null ||
+                rng.nextDouble() < 0.18 ||
+                state.disasterDraftPriorityTeamId != null
+
+            if (shouldSpawnWonderkid && numberOneClub != null) {
+                val wk = if (boardWonderkid != null) {
+                    boardWonderkid.copy(
+                        id = "pl_wk_${nextYear}_${nextPlayers.size + 100}",
+                        teamId = numberOneClub.id,
+                        age = 19,
+                        draftYear = nextYear,
+                        draftPick = 1,
+                        milestones = listOf("$nextYear #1 Wonderkid")
+                    )
+                } else {
+                    LeagueGenerator.generatePlayer(
+                        id = "pl_wk_${nextYear}_${nextPlayers.size + 100}",
+                        teamId = numberOneClub.id,
+                        position = sportMeta.positions.first(),
+                        rating = rng.nextInt(89, 95),
+                        isGenerational = true,
+                        playerMakeup = state.playerMakeup,
+                        currentYear = nextYear,
+                        rng = rng,
+                        slotIndex = 0
+                    ).copy(age = 19, draftYear = nextYear, draftPick = 1, milestones = listOf("$nextYear #1 Wonderkid"))
+                }
+                nextPlayers += wk
+                news.add(0, NewsItem("n_wk_$nextYear", nextYear, 1, "GAME", "WONDERKID ARRIVES: ${wk.name} (${wk.rating} OVR) drafted #1 by ${numberOneClub.city} (+15 Hype)!"))
+                wonderkidCrisis = TalentRivalCrisisBuilders.buildTankAThonCrisis(nextYear, wk.name, numberOneClub.abbreviation)
+            }
         }
 
-        // Reset team season W-L & stats
+        // Reset team season W-L & stats (recalculate payroll if draft trade-ups moved veterans)
         val resetTeams = state.teams.map { t ->
-            t.copy(wins = 0, losses = 0, ties = 0, pointsFor = 0, pointsAgainst = 0, fatigue = 0, cinderellaBuffWeeks = 0)
+            val teamPayroll = if (draftSession != null && draftSession.rosterUpdates.isNotEmpty()) {
+                val sum = nextPlayers.filter { it.teamId == t.id }.sumOf { TradeEngine.effectiveSalary(it, state.salaryCap) }
+                (sum * 10.0).roundToInt() / 10.0
+            } else t.payroll
+            t.copy(wins = 0, losses = 0, ties = 0, pointsFor = 0, pointsAgainst = 0, fatigue = 0, cinderellaBuffWeeks = 0, payroll = teamPayroll)
         }
 
         // Decrement broadcast deals & prepare sponsor rule votes
@@ -385,6 +449,7 @@ object OffseasonEngine {
         val freshSponsors = SatiricalBrandGenerator.generateSponsorSlate(rng)
         news.add(0, NewsItem("n_off_$nextYear", nextYear, 1, "BUSINESS", "Welcome to the $nextYear season! 10 open expansion markets refreshed."))
 
+        val withSnapshot = com.example.data.DynastyRecords.recordSeasonSnapshot(state, snapshotYear = state.year)
         return state.copy(
             year = nextYear,
             week = 1,
@@ -395,6 +460,7 @@ object OffseasonEngine {
             broadcastDeals = nextDeals,
             teams = resetTeams,
             players = nextPlayers,
+            draftPicks = updatedDraftPicks,
             schedule = freshSchedule,
             activeCrisis = state.activeCrisis ?: wonderkidCrisis,
             newsTicker = news.take(40),
@@ -407,6 +473,13 @@ object OffseasonEngine {
             finalsHostCity = null,
             finalsSeriesSummary = null,
             disasterDraftPriorityTeamId = null,
+            weeklyAwards = emptyList(),
+            disciplineCases = emptyList(),
+            freeAgents = RosterDepthEngine.generateFreeAgentPool(state.sport, state.playerMakeup, nextYear, 16, rng),
+            draftProspects = emptyList(),
+            scoutingReports = emptyMap(),
+            trendHistory = withSnapshot.trendHistory,
+            peakSalaryCap = maxOf(state.peakSalaryCap, state.salaryCap),
             offseasonWizard = OffseasonWizardState(active = false)
         )
     }

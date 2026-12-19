@@ -416,6 +416,73 @@ object SimEngine {
             }
         }
 
+        // Weekly Awards (Players of the Week per conference), injury/suspension ticks, & FA auto-signings
+        val weekPlayedGames = updatedSchedule.filter { it.week == currentWeek && it.played && it.boxScore != null }
+        val weeklyAwardsList = if (weekPlayedGames.isNotEmpty()) {
+            WeeklyAwardsEngine.computeAndApply(
+                week = currentWeek,
+                year = currentState.year,
+                sport = currentState.sport,
+                weekGames = weekPlayedGames,
+                teamsMap = teamsMap,
+                playersList = playersList
+            )
+        } else {
+            currentState.weeklyAwards
+        }
+
+        // Tick down injuries/suspensions & roll rare minor injury so depth charts & FA signing stay alive
+        for (pIdx in playersList.indices) {
+            val p = playersList[pIdx]
+            var nextInj = (p.injuryWeeks - 1).coerceAtLeast(0)
+            val nextSusp = (p.suspensionWeeks - 1).coerceAtLeast(0)
+            var careerInj = p.careerInjuries
+            if (nextInj == 0 && !p.bannedForLife && rng.nextDouble() < 0.015) {
+                nextInj = rng.nextInt(2, 5)
+                careerInj += 1
+            }
+            if (nextInj != p.injuryWeeks || nextSusp != p.suspensionWeeks || careerInj != p.careerInjuries) {
+                playersList[pIdx] = p.copy(injuryWeeks = nextInj, suspensionWeeks = nextSusp, careerInjuries = careerInj)
+            }
+        }
+        val (depthPlayers, depthFreeAgents) = RosterDepthEngine.autoSignInjuredGaps(
+            teams = teamsMap.values.toList(),
+            players = playersList,
+            freeAgents = currentState.freeAgents,
+            salaryCap = currentState.salaryCap,
+            year = currentState.year,
+            week = currentWeek,
+            newsOut = news
+        )
+
+        // Officiating blown-call headline check (sharply reduced by Hawk-Eye / Sky Judge)
+        var nextOfficiating = currentState.officiating
+        val blownChance = if (nextOfficiating.replayTech == "Hawk-Eye / Sky Judge") 0.03 else 0.14
+        if (weekPlayedGames.isNotEmpty() && rng.nextDouble() < blownChance) {
+            nextOfficiating = nextOfficiating.copy(blownCallCount = nextOfficiating.blownCallCount + 1)
+            fanApp = (fanApp - 1).coerceIn(0, 100)
+            news.add(
+                0,
+                NewsItem(
+                    id = "n_ref_blown_${currentState.year}_$currentWeek",
+                    year = currentState.year,
+                    week = currentWeek,
+                    category = "GAME",
+                    headline = "OFFICIATING CONTROVERSY: Fans erupt over late-game missed call in Week $currentWeek."
+                )
+            )
+        }
+
+        // Keep at most 6 unresolved discipline cases; generate 1-2 fresh weekly cases during regular season
+        val baseCases = currentState.disciplineCases.filter { !it.resolved || it.week >= currentWeek - 1 }
+        val newDisciplineCases = if (currentWeek <= regWeeks && baseCases.count { !it.resolved } < 4) {
+            com.example.data.InfractionsData.generateWeeklyCases(
+                currentState.copy(players = depthPlayers, teams = teamsMap.values.toList()),
+                currentWeek,
+                rng
+            )
+        } else emptyList()
+
         // Boycott counter (2-week grace period when fanSentiment < 25)
         lowFanWeeks = if (fanApp < 25) lowFanWeeks + 1 else 0
         var firedReason: String? = null
@@ -437,7 +504,11 @@ object SimEngine {
             championshipsAwarded = championshipsAwarded,
             finalsSeriesSummary = finalsSeriesSummary,
             teams = teamsMap.values.toList(),
-            players = playersList,
+            players = depthPlayers,
+            freeAgents = depthFreeAgents,
+            weeklyAwards = weeklyAwardsList,
+            disciplineCases = (newDisciplineCases + baseCases).take(12),
+            officiating = nextOfficiating,
             schedule = updatedSchedule,
             newsTicker = news.take(40),
             recordBook = updatedRecords,
@@ -496,7 +567,7 @@ object SimEngine {
                             year = currentState.year,
                             week = currentWeek,
                             category = "LABOR",
-                            headline = "FLIGHT RISK: ${p.name} (${nextMorale}% morale) may defect in 1 week!"
+                            headline = "FLIGHT RISK: ${p.displayNameWithNickname()} (${nextMorale}% morale) may defect in 1 week!"
                         )
                     )
                 } else if (moraleShift != 0) {
@@ -525,14 +596,54 @@ object SimEngine {
             }
         }
 
+        // Tick down pending multi-act crisis escalations (1-2 weeks between acts)
+        if (intermediateState.pendingCrisisActs.isNotEmpty()) {
+            val decremented = intermediateState.pendingCrisisActs.map { p ->
+                p.copy(weeksUntilDue = (p.weeksUntilDue - 1).coerceAtLeast(0))
+            }
+            intermediateState = intermediateState.copy(pendingCrisisActs = decremented)
+        }
+
         // Evaluate Crisis Director (strictly guarded) & Postseason Showcases
         if (intermediateState.firedReason == null) {
-            if (currentWeek <= regWeeks) {
-                val batchAResult = com.example.data.CrisisBatchACatalog.evaluateWeeklyBatchACrisis(intermediateState, rng)
+            val duePending = if (intermediateState.activeCrisis == null) {
+                intermediateState.pendingCrisisActs.firstOrNull { it.weeksUntilDue <= 0 }
+            } else null
+
+            if (duePending != null) {
+                val remaining = intermediateState.pendingCrisisActs.filterNot {
+                    it.eventKey == duePending.eventKey && it.nextAct == duePending.nextAct
+                }
+                val baseForNextAct = intermediateState.copy(pendingCrisisActs = remaining)
+                val (prepared, nextActCrisis) = if (com.example.data.CrisisBatchBCatalog.isBatchBKey(duePending.eventKey)) {
+                    com.example.data.CrisisBatchBCatalog.triggerBatchBCrisis(
+                        key = duePending.eventKey,
+                        act = duePending.nextAct,
+                        state = baseForNextAct,
+                        contextData = duePending.contextData,
+                        rng = rng
+                    )
+                } else {
+                    com.example.data.CrisisBatchACatalog.triggerBatchACrisis(
+                        key = duePending.eventKey,
+                        act = duePending.nextAct,
+                        state = baseForNextAct,
+                        contextData = duePending.contextData,
+                        rng = rng
+                    )
+                }
+                intermediateState = prepared.copy(activeCrisis = nextActCrisis)
+            } else if (currentWeek <= regWeeks) {
+                val noPendingMultiAct = intermediateState.pendingCrisisActs.isEmpty()
+                val batchAResult = if (noPendingMultiAct) {
+                    com.example.data.CrisisBatchACatalog.evaluateWeeklyBatchACrisis(intermediateState, rng)
+                } else null
                 if (batchAResult != null) {
                     intermediateState = batchAResult.first.copy(activeCrisis = batchAResult.second)
                 } else {
-                    val batchBResult = com.example.data.CrisisBatchBCatalog.evaluateWeeklyBatchBCrisis(intermediateState, rng)
+                    val batchBResult = if (noPendingMultiAct) {
+                        com.example.data.CrisisBatchBCatalog.evaluateWeeklyBatchBCrisis(intermediateState, rng)
+                    } else null
                     if (batchBResult != null) {
                         intermediateState = batchBResult.first.copy(activeCrisis = batchBResult.second)
                     } else {
@@ -823,7 +934,7 @@ object SimEngine {
         )
     }
 
-    fun applyCrisisResolution(state: LeagueState, option: CrisisOption): LeagueState {
+    fun applyCrisisResolution(state: LeagueState, option: CrisisOption, rng: Random = Random.Default): LeagueState {
         val crisis = state.activeCrisis ?: return state
         var cash = ((state.leagueCash + option.cashDelta) * 10.0).roundToInt() / 10.0
         var sm = (state.smallMarketApproval + option.smallMarketDelta).coerceIn(0, 100)
@@ -1079,6 +1190,7 @@ object SimEngine {
             leagueCash = cash,
             peakCash = maxOf(state.peakCash, cash),
             salaryCap = salaryCap,
+            peakSalaryCap = maxOf(state.peakSalaryCap, salaryCap),
             leagueInsurance = insurance,
             smallMarketApproval = sm,
             bigMarketApproval = bm,
@@ -1116,9 +1228,9 @@ object SimEngine {
             "${crisis.title}: ${option.label}"
         )
         return if (com.example.data.CrisisBatchBCatalog.isBatchBKey(crisis.eventKey) || option.specialEffect.startsWith("batchb_")) {
-            CrisisBatchBEffects.applyBatchBResolution(withTalk, option, crisis)
+            CrisisBatchBEffects.applyBatchBResolution(withTalk, option, crisis, rng)
         } else {
-            CbaBargainingEngine.applyBatchAResolution(withTalk, option, crisis)
+            CbaBargainingEngine.applyBatchAResolution(withTalk, option, crisis, rng)
         }
     }
 }

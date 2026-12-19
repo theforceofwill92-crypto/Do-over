@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.Team
 import com.example.model.TeamBranding
+import com.example.model.displayNickname
 import com.example.ui.theme.BarlowCondensedFamily
 import kotlin.math.cos
 import kotlin.math.sin
@@ -123,7 +124,7 @@ fun TeamLogo(
     modifier: Modifier = Modifier
 ) {
     TeamLogo(
-        teamName = team.name,
+        teamName = team.displayNickname(),
         branding = team.branding,
         size = size,
         modifier = modifier
