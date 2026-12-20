@@ -81,4 +81,87 @@ object DynastyRecords {
             trendHistory = updated
         )
     }
+
+    private val moshi: com.squareup.moshi.Moshi by lazy {
+        com.squareup.moshi.Moshi.Builder()
+            .addLast(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+            .build()
+    }
+
+    private val bundleAdapter by lazy {
+        moshi.adapter(LegacyExportBundle::class.java).indent("  ")
+    }
+
+    fun suggestedExportFileName(league: LeagueState?): String {
+        val raw = league?.leagueName?.trim().orEmpty().ifBlank { "Commissioner_Dynasty" }
+        val safe = raw.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_').ifBlank { "Commissioner_Dynasty" }
+        return "${safe}_Legacy_Archive.json"
+    }
+
+    fun exportArchiveJson(
+        legacyArchive: List<LegacyArchiveEntry>,
+        league: LeagueState?
+    ): String {
+        val bundle = LegacyExportBundle(
+            leagueName = league?.leagueName ?: legacyArchive.firstOrNull()?.leagueName ?: "Commissioner Dynasty",
+            legacyArchive = legacyArchive,
+            hallOfFame = league?.hallOfFame.orEmpty(),
+            championshipRings = league?.championshipRings.orEmpty(),
+            recordBook = league?.recordBook.orEmpty(),
+            dynastyMilestones = league?.dynastyMilestones.orEmpty()
+        )
+        return bundleAdapter.toJson(bundle)
+    }
+
+    fun parseArchiveJson(json: String): Result<LegacyExportBundle> = runCatching {
+        require(json.isNotBlank()) { "File is empty." }
+        bundleAdapter.fromJson(json) ?: error("Unrecognized archive format.")
+    }
+
+    fun buildShareableSummary(
+        league: LeagueState?,
+        entries: List<LegacyArchiveEntry>
+    ): String {
+        val topEntry = entries.maxByOrNull { it.legacyScore }
+        val liveScore = league?.let { calculateLegacyScore(it, "Retired") }
+        val title = league?.leagueName ?: topEntry?.leagueName ?: "Sports Dynasty"
+        val commish = league?.commissionerName ?: topEntry?.commissionerName ?: "Commissioner"
+        val scoreVal = liveScore?.finalScore ?: topEntry?.legacyScore ?: 0
+        val rank = liveScore?.rankTitle ?: topEntry?.rankTitle?.ifBlank { rankTitleFor(scoreVal) } ?: rankTitleFor(scoreVal)
+        val peakCap = league?.let { maxOf(it.peakSalaryCap, it.salaryCap) } ?: topEntry?.peakSalaryCap ?: 0.0
+        val ringCount = league?.championshipRings?.size ?: topEntry?.championshipsAwarded ?: 0
+        val hofList = league?.hallOfFame.orEmpty()
+
+        return buildString {
+            appendLine("🏆 $title — Official Dynasty Almanac")
+            appendLine("👔 Commissioner: $commish")
+            appendLine("⭐ Legacy Score: $scoreVal / 1000 ($rank)")
+            appendLine("💰 Peak Salary Cap: $${peakCap.toInt()}M")
+            appendLine("💍 Championship Rings Minted: $ringCount")
+            if (league != null && league.championshipRings.isNotEmpty()) {
+                val recent = league.championshipRings.takeLast(3).reversed()
+                appendLine("   Latest: " + recent.joinToString(" • ") { "${it.year} ${it.teamAbbr}" })
+            }
+            appendLine("🏛️ Hall of Fame Class: ${hofList.size} Legend(s)")
+            if (hofList.isNotEmpty()) {
+                hofList.take(3).forEach { h ->
+                    appendLine("   • ${h.name} (${h.position}, ${h.primaryTeamAbbr}) — ${h.careerPeakRating} OVR")
+                }
+            }
+            if (entries.isNotEmpty()) {
+                appendLine("📜 Archived Plaques: ${entries.size}")
+            }
+        }.trimEnd()
+    }
 }
+
+data class LegacyExportBundle(
+    val version: Int = 1,
+    val leagueName: String = "Commissioner Dynasty",
+    val exportedAtMillis: Long = System.currentTimeMillis(),
+    val legacyArchive: List<LegacyArchiveEntry> = emptyList(),
+    val hallOfFame: List<com.example.model.HallOfFameEntry> = emptyList(),
+    val championshipRings: List<com.example.model.ChampionshipRing> = emptyList(),
+    val recordBook: Map<String, com.example.model.RecordEntry> = emptyMap(),
+    val dynastyMilestones: List<String> = emptyList()
+)

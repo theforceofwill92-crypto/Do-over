@@ -59,4 +59,12 @@ class LeaguePersistence(context: Context) {
         }
         return trimmed
     }
+
+    fun replaceLegacyArchive(entries: List<LegacyArchiveEntry>): List<LegacyArchiveEntry> {
+        val trimmed = entries.distinctBy { it.id }.take(30)
+        runCatching {
+            legacyArchiveFile().writeText(archiveAdapter.toJson(trimmed))
+        }
+        return trimmed
+    }
 }

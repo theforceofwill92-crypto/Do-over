@@ -100,7 +100,9 @@ data class LeagueState(
     val lastDeadlineDayYear: Int = 0,
     val dynastyMilestones: List<String> = emptyList(),
     val peakSalaryCap: Double = 150.0,
-    val trendHistory: List<SeasonTrendSnapshot> = emptyList()
+    val trendHistory: List<SeasonTrendSnapshot> = emptyList(),
+    val seasonAnalytics: List<SeasonAnalyticsSnapshot> = emptyList(),
+    val pendingNewlyPassedRules: List<String> = emptyList()
 )
 
 data class ExpansionDraftConfig(
@@ -427,9 +429,13 @@ data class NewsItem(
     val id: String,
     val year: Int,
     val week: Int,
-    val category: String, // "GAME" | "CRISIS" | "BUSINESS" | "LABOR" | "HOF"
-    val headline: String
-)
+    val category: String, // "trade" | "injury" | "crisis" | "general" (or legacy "GAME"|"CRISIS"|"BUSINESS"|"LABOR"|"HOF")
+    val headline: String,
+    val targetType: String? = null, // "boxScore" | "player" | "team" | "tradeWire" | "stats"
+    val targetId: String? = null
+) {
+    val text: String get() = headline
+}
 
 data class HallOfFameEntry(
     val playerId: String,
@@ -492,4 +498,17 @@ data class SeasonTrendSnapshot(
     val sponsorTrust: Int,
     val tvHype: Int,
     val franchiseCount: Int
+)
+
+data class SeasonAnalyticsSnapshot(
+    val year: Int,
+    val avgScore: Double,
+    val efficiencyMetric: Double,
+    val efficiencyLabel: String,
+    val activeRules: List<String> = emptyList(),
+    val newlyPassedRules: List<String> = emptyList(),
+    val injuryCount: Int = 0,
+    val topOffense: String = "N/A",
+    val topDefense: String = "N/A",
+    val avgFatigue: Double = 0.0
 )

@@ -68,6 +68,7 @@ fun DeskScreen(
     onOpenDisciplineDesk: () -> Unit = {},
     onOpenPlayerDetail: (Player) -> Unit = {},
     onOpenDeadlineDay: () -> Unit = {},
+    onTickerNavigate: (targetType: String, targetId: String?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val regWeeks = SportsConfig.totalRegularWeeks(league.sport, league.alignment.byeWeeksPerTeam)
@@ -140,7 +141,15 @@ fun DeskScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { LiveSportsTalkTicker(league = league) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.example.ui.components.NewsTickerBanner(
+                    league = league,
+                    onNavigate = onTickerNavigate
+                )
+                LiveSportsTalkTicker(league = league)
+            }
+        }
 
         if (deskAlerts.isNotEmpty()) {
             item { PriorityAlertStack(alerts = deskAlerts) }
@@ -397,16 +406,28 @@ fun DeskScreen(
         // League Wire Headlines
         item { Text("LEAGUE WIRE", style = MaterialTheme.typography.labelMedium, color = TextSecondary) }
         items(league.newsTicker.take(5), key = { it.id }) { item ->
+            val target = remember(item, league.players, league.schedule) {
+                com.example.engine.NewsTickerHelper.resolveTarget(item, league)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(BroadcastSurface)
+                    .then(
+                        if (target != null) {
+                            Modifier.clickable { onTickerNavigate(target.targetType, target.targetId) }
+                        } else Modifier
+                    )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("W${item.week}", style = MaterialTheme.typography.labelSmall, color = BroadcastAmber, modifier = Modifier.width(34.dp))
-                Text(item.headline, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                Text(item.headline, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.weight(1f))
+                if (target != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("→", style = MaterialTheme.typography.labelSmall, color = BroadcastSky)
+                }
             }
         }
     }

@@ -23,6 +23,7 @@ enum class CommishTab(val label: String) {
     STANDINGS("Standings"),
     PLAYERS("Players"),
     MEDIA("Media"),
+    STATS("Stats"),
     OFFICE("Office")
 }
 
@@ -94,6 +95,93 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun selectTab(tab: CommishTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun postStatusMessage(message: String) {
+        _uiState.update { it.copy(statusMessage = message) }
+    }
+
+    fun navigateFromTicker(targetType: String, targetId: String?) {
+        val current = _uiState.value.activeLeague ?: return
+        when (targetType) {
+            "boxScore" -> {
+                val game = targetId?.let { id ->
+                    current.schedule.find { it.id == id }
+                        ?: current.notableArchiveGames.find { it.id == id }
+                } ?: current.schedule.lastOrNull { it.played && it.boxScore != null }
+                if (game != null) {
+                    openBoxScore(game)
+                } else {
+                    postStatusMessage("No box score available for that headline yet.")
+                }
+            }
+            "player" -> {
+                val player = targetId?.let { id -> current.players.find { it.id == id } }
+                if (player != null) {
+                    openPlayerDetail(player)
+                } else {
+                    selectTab(CommishTab.PLAYERS)
+                }
+            }
+            "team" -> {
+                val team = targetId?.let { id -> current.teams.find { it.id == id } }
+                if (team != null) {
+                    openDepthChart(team)
+                } else {
+                    selectTab(CommishTab.STANDINGS)
+                }
+            }
+            "tradeWire" -> openTradeWire(true)
+            "stats" -> selectTab(CommishTab.STATS)
+        }
+    }
+
+    fun importLegacyArchiveJson(json: String) {
+        val parsed = com.example.data.DynastyRecords.parseArchiveJson(json)
+        val bundle = parsed.getOrElse { err ->
+            postStatusMessage("Import failed: ${err.message ?: "Invalid archive JSON."}")
+            return
+        }
+        val mergedEntries = (bundle.legacyArchive + _uiState.value.legacyArchive)
+            .distinctBy { it.id }
+            .sortedByDescending { it.finalYear }
+        val savedEntries = persistence.replaceLegacyArchive(mergedEntries)
+        val current = _uiState.value.activeLeague
+        val updatedLeague = if (current != null && (
+                bundle.hallOfFame.isNotEmpty() ||
+                    bundle.championshipRings.isNotEmpty() ||
+                    bundle.recordBook.isNotEmpty() ||
+                    bundle.dynastyMilestones.isNotEmpty()
+                )
+        ) {
+            val mergedHof = (current.hallOfFame + bundle.hallOfFame).distinctBy { it.playerId }
+            val mergedRings = (current.championshipRings + bundle.championshipRings)
+                .distinctBy { "${it.year}_${it.teamAbbr}" }
+            val mergedRecords = current.recordBook.toMutableMap().apply {
+                bundle.recordBook.forEach { (k, v) -> if (k !in this) this[k] = v }
+            }
+            val mergedMilestones = (current.dynastyMilestones + bundle.dynastyMilestones).distinct()
+            current.copy(
+                hallOfFame = mergedHof,
+                championshipRings = mergedRings,
+                recordBook = mergedRecords,
+                dynastyMilestones = mergedMilestones
+            )
+        } else {
+            current
+        }
+        _uiState.update {
+            it.copy(
+                legacyArchive = savedEntries,
+                activeLeague = updatedLeague,
+                statusMessage = "Imported ${bundle.legacyArchive.size} plaque(s) & ${bundle.hallOfFame.size} HoF legend(s)."
+            )
+        }
+        if (updatedLeague != null && updatedLeague !== current) {
+            viewModelScope.launch(Dispatchers.IO) {
+                persistence.saveActiveLeague(updatedLeague)
+            }
+        }
     }
 
     fun openBoxScore(game: ScheduledGame?) {
@@ -179,15 +267,34 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
                 tvHype = (current.tvHype + proposal.tvHypeMod).coerceIn(0, 100),
                 unionHappiness = (current.unionHappiness + proposal.unionMod).coerceIn(0, 100),
                 fanSentiment = (current.fanSentiment + proposal.fanMod).coerceIn(0, 100),
-                newsTicker = (listOf(
-                    NewsItem("n_rule_${current.year}_${proposal.id}", current.year, current.week, "BUSINESS", "RULES PASSED (${tally.yesVotes}-${tally.noVotes}): ${proposal.title} enacted!")
-                ) + current.newsTicker).take(40)
+                pendingNewlyPassedRules = (current.pendingNewlyPassedRules + proposal.id).distinct(),
+                newsTicker = com.example.engine.NewsTickerHelper.prepend(
+                    current.newsTicker,
+                    NewsItem(
+                        "n_rule_${current.year}_${proposal.id}",
+                        current.year,
+                        current.week,
+                        "general",
+                        "RULES PASSED (${tally.yesVotes}-${tally.noVotes}): ${proposal.title} enacted!",
+                        targetType = "stats",
+                        targetId = proposal.id
+                    )
+                )
             )
         } else {
             current.copy(
-                newsTicker = (listOf(
-                    NewsItem("n_rule_${current.year}_${proposal.id}", current.year, current.week, "BUSINESS", "RULE VOTE (${tally.yesVotes}-${tally.noVotes}): ${proposal.title} ${if (tally.passed) "already active" else "defeated by owners"}.")
-                ) + current.newsTicker).take(40)
+                newsTicker = com.example.engine.NewsTickerHelper.prepend(
+                    current.newsTicker,
+                    NewsItem(
+                        "n_rule_${current.year}_${proposal.id}",
+                        current.year,
+                        current.week,
+                        "general",
+                        "RULE VOTE (${tally.yesVotes}-${tally.noVotes}): ${proposal.title} ${if (tally.passed) "already active" else "defeated by owners"}.",
+                        targetType = "stats",
+                        targetId = proposal.id
+                    )
+                )
             )
         }
         commitLeague(next, "Owner Vote ${tally.yesVotes}–${tally.noVotes}: ${proposal.title} ${if (tally.passed) "PASSED" else "FAILED"}")
@@ -1007,9 +1114,18 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         } else {
             "RULES COMMITTEE: Rejected $rName — ${vote.sponsorBrandName} slashed payout by 50%!"
         }
-        val news = listOf(
-            NewsItem("n_rc_${System.currentTimeMillis()}", current.year, current.week, "BUSINESS", headline)
-        ) + current.newsTicker
+        val news = com.example.engine.NewsTickerHelper.prepend(
+            current.newsTicker,
+            NewsItem(
+                "n_rc_${System.currentTimeMillis()}",
+                current.year,
+                current.week,
+                "BUSINESS",
+                headline,
+                targetType = "stats",
+                targetId = vote.ruleId
+            )
+        )
         val withVote = current.copy(
             alignment = current.alignment.copy(leagueRules = rules),
             leagueSponsors = updatedSponsors,
@@ -1157,13 +1273,23 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         )
         val ruleMeta = SportsConfig.availableRules.find { it.id == ruleId }
         val news = listOf(
-            NewsItem("n_rule_${System.currentTimeMillis()}", current.year, current.week, "BUSINESS", "${if (added) "Adopted" else "Repealed"} league rule: ${ruleMeta?.name ?: ruleId}")
+            NewsItem(
+                "n_rule_${System.currentTimeMillis()}",
+                current.year,
+                current.week,
+                "BUSINESS",
+                "${if (added) "Adopted" else "Repealed"} league rule: ${ruleMeta?.name ?: ruleId}",
+                targetType = "stats",
+                targetId = ruleId
+            )
         ) + current.newsTicker
         val ruleLabel = ruleMeta?.name ?: ruleId
+        val nextPending = if (added) (current.pendingNewlyPassedRules + ruleId).distinct() else current.pendingNewlyPassedRules
         val withRule = current.copy(
             alignment = current.alignment.copy(leagueRules = rules),
             leagueSponsors = updatedSponsors,
-            newsTicker = news.take(40)
+            pendingNewlyPassedRules = nextPending,
+            newsTicker = com.example.engine.NewsTickerHelper.cap(news)
         )
         commitLeague(
             com.example.engine.SportsTalkTickerEngine.recordEvent(
@@ -1178,9 +1304,35 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         val current = _uiState.value.activeLeague ?: return
         val confMap = current.alignment.conferenceRules.toMutableMap()
         val list = confMap[conferenceId].orEmpty().toMutableList()
-        if (ruleId in list) list.remove(ruleId) else list.add(ruleId)
+        val added = if (ruleId in list) {
+            list.remove(ruleId)
+            false
+        } else {
+            list.add(ruleId)
+            true
+        }
         confMap[conferenceId] = list
-        commitLeague(current.copy(alignment = current.alignment.copy(conferenceRules = confMap)))
+        val nextPending = if (added) (current.pendingNewlyPassedRules + ruleId).distinct() else current.pendingNewlyPassedRules
+        val ruleLabel = com.example.engine.SeasonAnalyticsEngine.ruleDisplayName(ruleId)
+        val news = com.example.engine.NewsTickerHelper.prepend(
+            current.newsTicker,
+            NewsItem(
+                "n_crule_${System.currentTimeMillis()}",
+                current.year,
+                current.week,
+                "general",
+                "${if (added) "Enacted" else "Repealed"} $conferenceId rule: $ruleLabel",
+                targetType = "stats",
+                targetId = ruleId
+            )
+        )
+        commitLeague(
+            current.copy(
+                alignment = current.alignment.copy(conferenceRules = confMap),
+                pendingNewlyPassedRules = nextPending,
+                newsTicker = news
+            )
+        )
     }
 
     fun setPlayoffPreset(preset: String) {

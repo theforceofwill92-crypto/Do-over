@@ -283,8 +283,10 @@ object TradeEngine {
                 id = "n_tr_app_$proposalId",
                 year = state.year,
                 week = state.week,
-                category = "BUSINESS",
-                headline = movedHeadline
+                category = "trade",
+                headline = movedHeadline,
+                targetType = "tradeWire",
+                targetId = proposalId
             )
         ) + state.newsTicker
 
@@ -302,7 +304,7 @@ object TradeEngine {
             completedTradesCount = state.completedTradesCount + 1,
             tvHype = (state.tvHype + if (proposal.isSuperteamBlockbuster) 5 else 2).coerceIn(0, 100),
             fanSentiment = (state.fanSentiment + 2).coerceIn(0, 100),
-            newsTicker = news.take(40)
+            newsTicker = NewsTickerHelper.cap(news)
         )
         return SportsTalkTickerEngine.recordEvent(approvedState, "TRADE", movedHeadline)
     }
@@ -322,7 +324,9 @@ object TradeEngine {
                 year = state.year,
                 week = state.week,
                 category = "CRISIS",
-                headline = "COMMISSIONER VETO: $movedNames -> ${proposal.buyerTeamAbbr} blocked (-10 Union, -10 Big Market)!"
+                headline = "COMMISSIONER VETO: $movedNames -> ${proposal.buyerTeamAbbr} blocked (-10 Union, -10 Big Market)!",
+                targetType = "tradeWire",
+                targetId = proposalId
             )
         ) + state.newsTicker
 
@@ -331,7 +335,7 @@ object TradeEngine {
             unionHappiness = (state.unionHappiness - 10).coerceIn(0, 100),
             bigMarketApproval = (state.bigMarketApproval - 10).coerceIn(0, 100),
             tvHype = (state.tvHype + 4).coerceIn(0, 100),
-            newsTicker = news.take(40)
+            newsTicker = NewsTickerHelper.cap(news)
         )
         return SportsTalkTickerEngine.recordEvent(
             vetoedState,

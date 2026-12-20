@@ -178,7 +178,7 @@ object SimEngine {
                             )
                             tvHype = (tvHype + 3).coerceAtMost(100)
                             fanApp = (fanApp + 2).coerceAtMost(100)
-                            news.add(0, NewsItem("n_rec_${game.id}", currentState.year, currentWeek, "GAME", box.recordNote))
+                            news.add(0, NewsItem("n_rec_${game.id}", currentState.year, currentWeek, "GAME", box.recordNote, targetType = "boxScore", targetId = game.id))
                         }
                     }
                 }
@@ -369,7 +369,7 @@ object SimEngine {
             } else {
                 "Regular season concludes! Playoff bracket is set for ${sportMeta.championshipName}."
             }
-            news.add(0, NewsItem("n_po_start_${currentState.year}", currentState.year, currentWeek, "GAME", bracketNote))
+            news.add(0, NewsItem("n_po_start_${currentState.year}", currentState.year, currentWeek, "general", bracketNote))
         } else if (currentWeek in (regWeeks + 1) until maxPlayoffWeek) {
             val nextRoundGames = PostseasonEngine.buildNextPlayoffRound(
                 state = currentState,
@@ -431,6 +431,25 @@ object SimEngine {
             currentState.weeklyAwards
         }
 
+        if (weeklyAwardsList.isNotEmpty()) {
+            val topAward = weeklyAwardsList.first()
+            val potwGameId = weekPlayedGames.firstOrNull { g ->
+                g.boxScore?.playerStats?.any { it.playerId == topAward.playerId } == true
+            }?.id ?: weekPlayedGames.firstOrNull()?.id
+            news.add(
+                0,
+                NewsItem(
+                    id = "n_potw_${currentState.year}_$currentWeek",
+                    year = currentState.year,
+                    week = currentWeek,
+                    category = "general",
+                    headline = "PLAYER OF THE WEEK: ${topAward.playerName} (${topAward.teamAbbr}) leads Week $currentWeek (${topAward.statSummary}).",
+                    targetType = if (potwGameId != null) "boxScore" else "player",
+                    targetId = potwGameId ?: topAward.playerId
+                )
+            )
+        }
+
         // Tick down injuries/suspensions & roll rare minor injury so depth charts & FA signing stay alive
         for (pIdx in playersList.indices) {
             val p = playersList[pIdx]
@@ -440,6 +459,21 @@ object SimEngine {
             if (nextInj == 0 && !p.bannedForLife && rng.nextDouble() < 0.015) {
                 nextInj = rng.nextInt(2, 5)
                 careerInj += 1
+                if (p.rating >= 79) {
+                    val tAbbr = teamsMap[p.teamId]?.abbreviation ?: "PRO"
+                    news.add(
+                        0,
+                        NewsItem(
+                            id = "n_inj_${currentState.year}_${currentWeek}_${p.id}",
+                            year = currentState.year,
+                            week = currentWeek,
+                            category = "injury",
+                            headline = "INJURY REPORT: ${p.displayNameWithNickname()} ($tAbbr) sidelined $nextInj wks.",
+                            targetType = "player",
+                            targetId = p.id
+                        )
+                    )
+                }
             }
             if (nextInj != p.injuryWeeks || nextSusp != p.suspensionWeeks || careerInj != p.careerInjuries) {
                 playersList[pIdx] = p.copy(injuryWeeks = nextInj, suspensionWeeks = nextSusp, careerInjuries = careerInj)
@@ -490,6 +524,20 @@ object SimEngine {
             firedReason = "Sustained Fan Boycott (<25% sentiment after 2-week grace period) forced your resignation."
         }
 
+        val updatedAnalytics = if (currentWeek == regWeeks) {
+            val snap = SeasonAnalyticsEngine.computeSeasonSnapshot(
+                state = currentState.copy(players = depthPlayers),
+                schedule = updatedSchedule,
+                teams = teamsMap.values.toList()
+            )
+            (currentState.seasonAnalytics.filterNot { it.year == currentState.year } + snap)
+                .sortedBy { it.year }
+                .takeLast(40)
+        } else {
+            currentState.seasonAnalytics
+        }
+        val nextPendingRules = if (currentWeek == regWeeks) emptyList() else currentState.pendingNewlyPassedRules
+
         var intermediateState = currentState.copy(
             week = currentWeek + 1,
             leagueCash = cash,
@@ -510,10 +558,12 @@ object SimEngine {
             disciplineCases = (newDisciplineCases + baseCases).take(12),
             officiating = nextOfficiating,
             schedule = updatedSchedule,
-            newsTicker = news.take(40),
+            newsTicker = NewsTickerHelper.cap(news),
             recordBook = updatedRecords,
             championsHistory = champHistory,
             championshipRings = ringsList,
+            seasonAnalytics = updatedAnalytics,
+            pendingNewlyPassedRules = nextPendingRules,
             firedReason = firedReason
         )
         if (intermediateState.firedReason == null) {

@@ -1,28 +1,42 @@
 package com.example.ui.modals
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.example.data.DynastyRecords
 import com.example.engine.EndgameEngine
 import com.example.model.LeagueState
 import com.example.model.LegacyArchiveEntry
 import com.example.ui.components.TeamLogo
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -31,10 +45,63 @@ fun LegacyArchiveModal(
     entries: List<LegacyArchiveEntry>,
     league: LeagueState? = null,
     onStartNewDynasty: (() -> Unit)? = null,
+    onImportArchiveJson: (String) -> Unit = {},
+    onStatusMessage: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var selectedTab by remember { mutableStateOf("HALL") } // "HALL" | "RINGS" | "RECORDS"
+    var showAlmanacCard by remember { mutableStateOf(false) }
+    var copiedFlash by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedFlash) {
+        if (copiedFlash) {
+            delay(2500L)
+            copiedFlash = false
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val result = runCatching {
+                val json = DynastyRecords.exportArchiveJson(entries, league)
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: error("Unable to open destination file.")
+            }
+            if (result.isSuccess) {
+                onStatusMessage("Exported ${DynastyRecords.suggestedExportFileName(league)}")
+            } else {
+                onStatusMessage("Export failed: ${result.exceptionOrNull()?.message ?: "Write error"}")
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val result = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("Unable to read selected file.")
+            }
+            result.onSuccess { json ->
+                onImportArchiveJson(json)
+            }.onFailure { err ->
+                onStatusMessage("Import failed: ${err.message ?: "Read error"}")
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -69,6 +136,79 @@ fun LegacyArchiveModal(
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Filled.Close, contentDescription = "Close Legacy Archive", tint = TextSecondary)
+                    }
+                }
+
+                // Export / Share Action Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { exportLauncher.launch(DynastyRecords.suggestedExportFileName(league)) },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("export_archive_json_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastSky)
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = "Download Archive JSON", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Download .JSON", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("import_archive_json_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastSky)
+                    ) {
+                        Icon(Icons.Filled.Upload, contentDescription = "Import Archive JSON", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Import .JSON", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            val summary = DynastyRecords.buildShareableSummary(league, entries)
+                            clipboard.setText(AnnotatedString(summary))
+                            copiedFlash = true
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("copy_dynasty_summary_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (copiedFlash) BroadcastEmerald else BroadcastSurfaceElevated,
+                            contentColor = if (copiedFlash) BroadcastBg else BroadcastAmber
+                        )
+                    ) {
+                        Icon(
+                            if (copiedFlash) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                            contentDescription = "Copy Shareable Summary",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (copiedFlash) "✓ Copied to Clipboard!" else "Copy Summary",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showAlmanacCard = true },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("open_almanac_card_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastAmber)
+                    ) {
+                        Icon(Icons.Filled.MenuBook, contentDescription = "View Printable Almanac Card", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Almanac Card", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
 
@@ -131,6 +271,14 @@ fun LegacyArchiveModal(
                 }
             }
         }
+    }
+
+    if (showAlmanacCard) {
+        PrintableAlmanacModal(
+            league = league,
+            entries = entries,
+            onDismiss = { showAlmanacCard = false }
+        )
     }
 }
 

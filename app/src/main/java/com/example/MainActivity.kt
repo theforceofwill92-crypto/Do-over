@@ -8,11 +8,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Groups
@@ -87,6 +89,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     entries = uiState.legacyArchive,
                     league = null,
                     onStartNewDynasty = { viewModel.setShowLegacyArchive(false) },
+                    onImportArchiveJson = viewModel::importLegacyArchiveJson,
+                    onStatusMessage = viewModel::postStatusMessage,
                     onDismiss = { viewModel.setShowLegacyArchive(false) }
                 )
             }
@@ -124,13 +128,14 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                         CommishTab.STANDINGS -> if (selected) Icons.Filled.FormatListNumbered else Icons.Outlined.FormatListNumbered
                         CommishTab.PLAYERS -> if (selected) Icons.Filled.Groups else Icons.Outlined.Groups
                         CommishTab.MEDIA -> if (selected) Icons.Filled.LiveTv else Icons.Outlined.LiveTv
+                        CommishTab.STATS -> if (selected) Icons.Filled.Assessment else Icons.Outlined.Assessment
                         CommishTab.OFFICE -> if (selected) Icons.Filled.AccountBalance else Icons.Outlined.AccountBalance
                     }
                     NavigationBarItem(
                         selected = selected,
                         onClick = { viewModel.selectTab(tab) },
                         icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
+                        label = { Text(tab.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = BroadcastBg,
@@ -169,7 +174,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onAnnounceRetirement = { viewModel.openRetirementModal(true) },
                     onOpenDisciplineDesk = { viewModel.openDisciplineDesk(true) },
                     onOpenPlayerDetail = viewModel::openPlayerDetail,
-                    onOpenDeadlineDay = { viewModel.openTradeDeadlineDay(true) }
+                    onOpenDeadlineDay = { viewModel.openTradeDeadlineDay(true) },
+                    onTickerNavigate = viewModel::navigateFromTicker
                 )
                 CommishTab.STANDINGS -> StandingsScreen(
                     league = league,
@@ -191,6 +197,11 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onSignSponsor = viewModel::signSponsorDeal,
                     onRefreshSponsors = viewModel::refreshSatiricalSponsors,
                     onSignNamingRights = viewModel::signTeamNamingRights
+                )
+                CommishTab.STATS -> LeagueStatsTab(
+                    league = league,
+                    onOpenTeamDetail = viewModel::openTeamDetail,
+                    onGoToOfficeRules = { viewModel.selectTab(CommishTab.OFFICE) }
                 )
                 CommishTab.OFFICE -> FrontOfficeScreen(
                     league = league,
@@ -483,6 +494,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 entries = uiState.legacyArchive,
                 league = league,
                 onStartNewDynasty = viewModel::startNewDynastyReset,
+                onImportArchiveJson = viewModel::importLegacyArchiveJson,
+                onStatusMessage = viewModel::postStatusMessage,
                 onDismiss = { viewModel.setShowLegacyArchive(false) }
             )
         }
