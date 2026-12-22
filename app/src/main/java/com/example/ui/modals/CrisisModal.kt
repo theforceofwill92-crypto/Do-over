@@ -11,14 +11,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.example.model.ActiveCrisis
 import com.example.model.CrisisOption
 import com.example.model.ScheduledGame
 import com.example.ui.theme.*
+import com.example.util.BroadcastCue
+import com.example.util.BroadcastFeedback
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,8 +30,14 @@ fun CrisisModal(
     crisis: ActiveCrisis,
     flaggedGame: ScheduledGame? = null,
     onInspectBoxScore: ((ScheduledGame) -> Unit)? = null,
+    soundEnabled: Boolean = true,
+    hapticsEnabled: Boolean = true,
     onSelectOption: (CrisisOption) -> Unit
 ) {
+    val view = LocalView.current
+    LaunchedEffect(crisis.id) {
+        BroadcastFeedback.trigger(view, BroadcastCue.CRISIS_BREAK, soundEnabled, hapticsEnabled)
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val accent = if (crisis.severity == "EMERGENCY" || crisis.severity == "CRITICAL") BroadcastRed else BroadcastAmber
 

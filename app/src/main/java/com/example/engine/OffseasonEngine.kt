@@ -41,18 +41,23 @@ object OffseasonEngine {
             return audited.copy(firedReason = seasonalFiring)
         }
 
-        // Identify retiring/eligible HOF ballot candidates (age >= 33 and rating >= 82 or generational/decorated)
+        // Identify eligible HOF ballot candidates (3-year waiting period, non-banned)
+        val eligibleHofIds = HallOfFameEngine.evaluateEligibleBallot(audited).map { it.record.playerId }
         val existingHofIds = state.hallOfFame.map { it.playerId }.toSet()
-        val ballotIds = state.players
-            .filter { p ->
-                !p.bannedForLife &&
-                    p.id !in existingHofIds &&
-                    p.age >= 33 &&
-                    (p.rating >= 82 || p.isGenerational || p.milestones.size >= 2)
-            }
-            .sortedByDescending { it.rating }
-            .take(5)
-            .map { it.id }
+        val ballotIds = if (eligibleHofIds.isNotEmpty()) {
+            eligibleHofIds
+        } else {
+            state.players
+                .filter { p ->
+                    !p.bannedForLife &&
+                        p.id !in existingHofIds &&
+                        p.age >= 33 &&
+                        (p.rating >= 82 || p.isGenerational || p.milestones.size >= 2)
+                }
+                .sortedByDescending { it.rating }
+                .take(5)
+                .map { it.id }
+        }
 
         val refreshedMarkets = if (state.openMarketPool.isEmpty()) {
             WorldMarkets.refreshOpenMarketPool(state.teams, rng)
@@ -76,6 +81,7 @@ object OffseasonEngine {
                 active = true,
                 currentStep = 1,
                 hofBallotCandidateIds = ballotIds,
+                jerseyCeremonies = JerseyRetirementEngine.buildCeremonyOffers(audited),
                 completedSteps = emptyList()
             )
         )
@@ -182,11 +188,10 @@ object OffseasonEngine {
     }
 
     fun finishStep2Hof(state: LeagueState): LeagueState {
-        return state.copy(
-            offseasonWizard = state.offseasonWizard.copy(
-                completedSteps = (state.offseasonWizard.completedSteps + 2).distinct(),
-                currentStep = 3
-            )
+        val certified = HallOfFameEngine.certifyClassAndAdvance(state)
+        val ceremonies = JerseyRetirementEngine.buildCeremonyOffers(certified)
+        return certified.copy(
+            offseasonWizard = certified.offseasonWizard.copy(jerseyCeremonies = ceremonies)
         )
     }
 
@@ -203,6 +208,8 @@ object OffseasonEngine {
 
         var nextCounter = state.players.size + state.seasonsCompleted * 40 + 700
         val nextPlayers = mutableListOf<Player>()
+        val newlyRetired = mutableListOf<RetiredPlayerRecord>()
+        val rivalPoachedSet = state.rivalLeague.poachedPlayers.toSet()
         val notes = mutableListOf<String>()
 
         for (p in state.players) {
@@ -228,6 +235,15 @@ object OffseasonEngine {
 
             if (retires) {
                 notes += "Retired: ${p.name} ($teamAbbr, Age ${p.age}, ${p.rating} OVR)"
+                newlyRetired += HallOfFameEngine.recordRetiree(
+                    player = p.copy(seasonLogs = (p.seasonLogs + log).takeLast(12)),
+                    teamAbbr = teamAbbr,
+                    retiredYear = state.year,
+                    rivalPoachedIds = rivalPoachedSet,
+                    extraMilestones = newMilestones
+                )
+                val retiredSet = team?.retiredNumbers?.map { it.number }?.toSet().orEmpty()
+                val takenSet = nextPlayers.filter { it.teamId == p.teamId }.map { it.jerseyNumber }.toSet()
                 nextPlayers += LeagueGenerator.generatePlayer(
                     id = "pl_${nextCounter++}",
                     teamId = p.teamId,
@@ -237,7 +253,11 @@ object OffseasonEngine {
                     playerMakeup = state.playerMakeup,
                     currentYear = nextYear,
                     rng = rng
-                ).copy(age = rng.nextInt(19, 22), draftYear = nextYear)
+                ).copy(
+                    age = rng.nextInt(19, 22),
+                    draftYear = nextYear,
+                    jerseyNumber = JerseyRetirementEngine.assignAvailableNumber(takenSet, retiredSet, rng)
+                )
             } else {
                 val devBonus = if (team?.headCoach?.scheme == "Player Developer" && newAge <= 23) 1 else 0
                 val prog = when {
@@ -279,6 +299,7 @@ object OffseasonEngine {
         return state.copy(
             teams = agedTeams,
             players = nextPlayers,
+            retiredPlayers = (state.retiredPlayers + newlyRetired).distinctBy { it.playerId },
             offseasonWizard = state.offseasonWizard.copy(
                 progressionApplied = true,
                 progressionNotes = notes.take(8),
@@ -481,6 +502,6 @@ object OffseasonEngine {
             trendHistory = withSnapshot.trendHistory,
             peakSalaryCap = maxOf(state.peakSalaryCap, state.salaryCap),
             offseasonWizard = OffseasonWizardState(active = false)
-        )
+        ).let { CrisisDirector.resetForNewSeason(it, nextYear) }
     }
 }

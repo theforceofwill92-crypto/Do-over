@@ -410,6 +410,6 @@ object MergerAndExpansionEngine {
             updated,
             "Expanded by ${newTeams.size} franchises ($clubsLabel) for net +$${netFee.toInt()}M."
         )
-        return AlignmentEngine.autoRealign(withMilestone)
+        return ContinentalExpansionEngine.attachOverseasToCoastalDivisions(withMilestone)
     }
 }

@@ -53,6 +53,8 @@ fun FrontOfficeScreen(
     onAdjustRefPay: (Boolean) -> Unit = {},
     onReprimandCrew: () -> Unit = {},
     onGoToMediaHub: () -> Unit = {},
+    onSetSimPace: (String) -> Unit = {},
+    onOpenVenuesHub: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var section by remember { mutableStateOf("MEDIA") } // "MEDIA" (Trends & Revenue) | "LABOR" | "RULES"
@@ -99,6 +101,12 @@ fun FrontOfficeScreen(
 
         when (section) {
             "MEDIA" -> {
+                item {
+                    com.example.ui.components.SimPaceSelector(
+                        selectedPace = league.simPace,
+                        onSelectPace = onSetSimPace
+                    )
+                }
                 item {
                     SeasonTrendChartsCard(league = league)
                 }
@@ -552,6 +560,16 @@ fun FrontOfficeScreen(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastSky)
                         ) {
                             Text("Add Co-Tenant Club to Existing Big Market")
+                        }
+                        Button(
+                            onClick = onOpenVenuesHub,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_venues_hub_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = BroadcastBg)
+                        ) {
+                            Text("Venues & Relocation Hub (Upgrades • Mayor Deals)")
                         }
                     }
                 }

@@ -238,6 +238,73 @@ object WorldMarkets {
         return if (pool.isNotEmpty()) pool else all132.shuffled(rng).take(10).map { it.city }
     }
 
+    const val NORTH_AMERICA_MIN_TEAMS = 10
+    const val NORTH_AMERICA_UNLOCK_COST = 15.0
+    const val OVERSEAS_UNLOCK_COST = 25.0
+    val OVERSEAS_CONTINENTS: List<String> = listOf("Europe", "SouthAmerica", "AsiaOceania")
+    val ALL_REGIONS: List<String> = listOf("USA", "NorthAmerica", "Europe", "SouthAmerica", "AsiaOceania")
+
+    fun continentLabel(region: String): String = when (region) {
+        "USA" -> "USA (Domestic)"
+        "NorthAmerica" -> "Canada & Mexico"
+        "Europe" -> "Europe"
+        "SouthAmerica" -> "South America"
+        "AsiaOceania" -> "Asia-Oceania"
+        else -> region
+    }
+
+    fun isMarketUnlocked(market: WorldMarket, unlockedRegions: List<String>): Boolean {
+        val regions = unlockedRegions.ifEmpty { listOf("USA") }
+        return when {
+            market.country.equals("USA", ignoreCase = true) -> "USA" in regions || "NorthAmerica" in regions
+            market.continentBloc == "NorthAmerica" -> "NorthAmerica" in regions
+            else -> market.continentBloc in regions
+        }
+    }
+
+    fun unlockedMarkets(unlockedRegions: List<String>): List<WorldMarket> =
+        all132.filter { isMarketUnlocked(it, unlockedRegions) }
+
+    fun marketsByTier(unlockedRegions: List<String>, tier: Int): List<WorldMarket> =
+        unlockedMarkets(unlockedRegions)
+            .filter { it.marketTier == tier }
+            .sortedWith(compareBy({ it.continentBloc }, { it.country }, { it.city }))
+
+    fun maxTeamsForCity(market: WorldMarket): Int = if (market.marketTier == 3) 2 else 1
+
+    fun existingTeamCountForCity(market: WorldMarket, teams: List<Team>): Int =
+        teams.count { it.city.equals(market.city, ignoreCase = true) }
+
+    fun projectedRevenueMultiplier(market: WorldMarket): Double = when (market.marketTier) {
+        3 -> 1.65
+        2 -> 1.25
+        else -> 0.95
+    }
+
+    fun tierLabel(tier: Int): String = when (tier) {
+        3 -> "Tier 3: Mega-Markets (\$60M)"
+        2 -> "Tier 2: Major Markets (\$40M)"
+        else -> "Tier 1: Small/Emerging (\$25M)"
+    }
+
+    fun unlockCostFor(region: String): Double = when (region) {
+        "NorthAmerica" -> NORTH_AMERICA_UNLOCK_COST
+        "Europe", "SouthAmerica", "AsiaOceania" -> OVERSEAS_UNLOCK_COST
+        else -> 0.0
+    }
+
+    fun canUnlockRegion(region: String, state: com.example.model.LeagueState): Boolean {
+        val unlocked = state.alignment.unlockedRegions.ifEmpty { listOf("USA") }
+        if (region in unlocked || region == "USA") return false
+        if (region == "NorthAmerica") {
+            return state.teams.size >= NORTH_AMERICA_MIN_TEAMS && state.leagueCash >= NORTH_AMERICA_UNLOCK_COST
+        }
+        if (region in OVERSEAS_CONTINENTS) {
+            return state.leagueCash >= OVERSEAS_UNLOCK_COST
+        }
+        return false
+    }
+
     fun toTeamBranding(market: WorldMarket): TeamBranding = TeamBranding(
         primaryColor = market.primaryColor,
         secondaryColor = market.secondaryColor,

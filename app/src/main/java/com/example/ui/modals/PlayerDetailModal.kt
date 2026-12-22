@@ -62,8 +62,9 @@ fun PlayerDetailModal(
                         Spacer(Modifier.width(10.dp))
                     }
                     Column {
+                        val jerseyTag = if (player.jerseyNumber in 0..99) " • #${player.jerseyNumber}" else ""
                         Text(
-                            text = if (isPoached) "DEFECTED TO ${league.rivalLeague.name.uppercase()} • ${player.position}" else "${team?.city ?: ""} ${team?.name ?: "Free Agent"} • ${player.position}",
+                            text = if (isPoached) "DEFECTED TO ${league.rivalLeague.name.uppercase()} • ${player.position}$jerseyTag" else "${team?.city ?: ""} ${team?.name ?: "Free Agent"} • ${player.position}$jerseyTag",
                             style = MaterialTheme.typography.labelMedium,
                             color = if (isPoached) BroadcastRed else BroadcastAmber
                         )
@@ -158,6 +159,14 @@ fun PlayerDetailModal(
                 )
                 if (player.grievanceTag != null) {
                     Text("Active Grievance: ${player.grievanceTag}", style = MaterialTheme.typography.labelSmall, color = BroadcastSky)
+                }
+                if (league.hallOfFame.any { it.playerId == player.id }) {
+                    val hofEntry = league.hallOfFame.first { it.playerId == player.id }
+                    Text(
+                        text = "🏛️ HALL OF FAMER — Class of ${hofEntry.inductedYear} (${hofEntry.votePercent}%)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = BroadcastAmber
+                    )
                 }
                 if (player.potwCount > 0) {
                     Text("AWARDS: Player of the Week ×${player.potwCount} (POTW)", style = MaterialTheme.typography.labelSmall, color = BroadcastAmber)

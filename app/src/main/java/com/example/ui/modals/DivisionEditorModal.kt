@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.engine.AlignmentEngine
+import com.example.engine.ContinentalExpansionEngine
+import com.example.data.WorldMarkets
 import com.example.model.Division
 import com.example.model.LeagueState
 import com.example.model.Team
@@ -34,6 +36,7 @@ fun DivisionEditorModal(
         divisions: List<Division>,
         updatedTeams: List<Team>
     ) -> Unit,
+    onCreateOverseasConference: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -91,6 +94,61 @@ fun DivisionEditorModal(
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "Close Division Editor", tint = TextSecondary)
+                }
+            }
+
+            val eligibleOverseas = remember(confNames, divisions, workingTeams) {
+                ContinentalExpansionEngine.eligibleOverseasBlocs(confNames, divisions, workingTeams)
+            }
+            if (eligibleOverseas.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BroadcastEmerald.copy(alpha = 0.12f))
+                        .border(1.dp, BroadcastEmerald, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "WORLD CHAMPIONSHIP CONFERENCE BUILDER",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BroadcastEmerald
+                    )
+                    Text(
+                        text = "Separate overseas clubs out of coastal North American divisions to launch Regional Playoffs → World Finals.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    eligibleOverseas.forEach { bloc ->
+                        val count = workingTeams.count { it.continentBloc == bloc }
+                        val label = WorldMarkets.continentLabel(bloc)
+                        Button(
+                            onClick = {
+                                if (onCreateOverseasConference != null) {
+                                    onCreateOverseasConference(bloc)
+                                }
+                                val built = ContinentalExpansionEngine.buildOverseasConferenceUpdate(
+                                    conferences = confNames,
+                                    divisions = divisions,
+                                    teams = workingTeams,
+                                    continentBloc = bloc
+                                )
+                                confNames = built.conferences
+                                divisions = built.divisions
+                                teamAssignments = built.teams.associate { it.id to (it.conferenceId to it.divisionId) }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("create_conf_$bloc"),
+                            colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg)
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Create $label Conference ($count teams)")
+                        }
+                    }
                 }
             }
 

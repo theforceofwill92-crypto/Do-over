@@ -274,12 +274,18 @@ object RookieDraftEngine {
             ?: return session.copy(isComplete = true)
 
         val projected = session.scoutingReports[prospect.id]?.projectedPick ?: prospect.draftPick
+        val targetTeam = state.teams.find { it.id == slot.currentTeamId }
+        val retiredSet = targetTeam?.retiredNumbers?.map { it.number }?.toSet().orEmpty()
+        val usedSet = (state.players.filter { it.teamId == slot.currentTeamId }.map { it.jerseyNumber } +
+            session.completedPicks.filter { it.teamId == slot.currentTeamId }.map { it.pickNumber }).toSet()
+        val assignedNumber = JerseyRetirementEngine.assignAvailableNumber(usedSet, retiredSet, rng)
         val draftedRookie = prospect.copy(
             id = "pl_rk_${session.draftYear}_${slot.pickNumber}_${prospect.id.takeLast(4)}",
             teamId = slot.currentTeamId,
             age = prospect.age.coerceIn(19, 22),
             draftYear = session.draftYear,
             draftPick = slot.pickNumber,
+            jerseyNumber = assignedNumber,
             milestones = (prospect.milestones + listOf(
                 "${session.draftYear} #${slot.pickNumber} Pick (${slot.currentTeamAbbr})"
             )).distinct()

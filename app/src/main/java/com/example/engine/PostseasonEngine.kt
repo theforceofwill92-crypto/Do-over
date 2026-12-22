@@ -19,6 +19,7 @@ data class FinalsSeriesOutcome(
 object PostseasonEngine {
 
     fun isWorldBracketActive(state: LeagueState): Boolean {
+        if (state.alignment.worldChampionshipActive && state.alignment.conferences.size >= 2) return true
         val hasNa = state.teams.any { it.continentBloc == "NorthAmerica" }
         val hasOverseas = state.teams.any { it.continentBloc != "NorthAmerica" }
         return hasNa && hasOverseas && state.alignment.conferences.size >= 2

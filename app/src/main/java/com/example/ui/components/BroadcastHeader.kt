@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Warning
@@ -32,6 +33,7 @@ import java.util.Locale
 fun BroadcastHeader(
     league: LeagueState,
     onOpenArchive: () -> Unit,
+    onOpenHub: () -> Unit = {},
     onOpenDevDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -127,6 +129,16 @@ fun BroadcastHeader(
                     )
                 }
                 Spacer(Modifier.width(4.dp))
+                IconButton(
+                    onClick = onOpenHub,
+                    modifier = Modifier.testTag("open_league_hub_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Apps,
+                        contentDescription = "Commissioner Suite Hub",
+                        tint = BroadcastSky
+                    )
+                }
                 IconButton(
                     onClick = onOpenArchive,
                     modifier = Modifier.testTag("open_archive_button")

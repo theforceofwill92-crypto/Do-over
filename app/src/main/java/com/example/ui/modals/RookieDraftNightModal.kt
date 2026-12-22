@@ -48,9 +48,20 @@ fun RookieDraftNightModal(
     onFinalizeDraft: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = androidx.compose.ui.platform.LocalView.current
     val currentSlot = session.draftOrder.getOrNull(session.currentPickIndex)
     val currentTeam = currentSlot?.let { slot -> league.teams.find { it.id == slot.currentTeamId } }
     val sportMeta = SportsConfig.sports[league.sport] ?: SportsConfig.sports.getValue("football")
+    LaunchedEffect(session.currentPickIndex) {
+        if (session.currentPickIndex > 0) {
+            com.example.util.BroadcastFeedback.trigger(view, com.example.util.BroadcastCue.DRAFT_PICK, league.soundEffectsEnabled, league.hapticsEnabled)
+        }
+    }
+    LaunchedEffect(session.pendingTradeUp?.id) {
+        if (session.pendingTradeUp != null) {
+            com.example.util.BroadcastFeedback.trigger(view, com.example.util.BroadcastCue.TRADE_ALERT, league.soundEffectsEnabled, league.hapticsEnabled)
+        }
+    }
     val teamNeedPos = remember(currentTeam?.id, league.players) {
         if (currentTeam == null) sportMeta.positions.first()
         else {

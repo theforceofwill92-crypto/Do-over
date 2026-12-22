@@ -122,6 +122,7 @@ fun TeamDetailModal(
                     color = BroadcastAmber
                 )
             }
+            ArenaRaftersBannerStrip(team = team)
             OutlinedButton(
                 onClick = { onOpenDepthChart(team) },
                 modifier = Modifier.fillMaxWidth().height(48.dp)

@@ -51,7 +51,8 @@ fun SetupWizardScreen(
         startCash: Double,
         salaryCap: Double,
         revenueSharingRate: Int,
-        teamCount: Int
+        teamCount: Int,
+        simPace: String
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -66,6 +67,7 @@ fun SetupWizardScreen(
     var salaryCap by remember(selectedEra) { mutableDoubleStateOf(activeEraMeta.salaryCap) }
     var revenueSharingRate by remember { mutableIntStateOf(20) }
     var teamCount by remember(selectedEra) { mutableIntStateOf(activeEraMeta.teamCount) }
+    var simPace by remember { mutableStateOf("balanced") }
 
     Column(
         modifier = modifier
@@ -276,6 +278,12 @@ fun SetupWizardScreen(
                 onTeamCountChange = { teamCount = it }
             )
 
+            // Simulation Pace & Crisis Frequency
+            com.example.ui.components.SimPaceSelector(
+                selectedPace = simPace,
+                onSelectPace = { simPace = it }
+            )
+
             Spacer(Modifier.height(6.dp))
             Button(
                 onClick = {
@@ -289,7 +297,8 @@ fun SetupWizardScreen(
                         startCash,
                         salaryCap,
                         revenueSharingRate,
-                        teamCount
+                        teamCount,
+                        simPace
                     )
                 },
                 modifier = Modifier

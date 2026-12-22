@@ -25,10 +25,13 @@ fun OffseasonStep1To5Content(
     league: LeagueState,
     onStep1MintRing: () -> Unit,
     onStep2Ballot: (String, Boolean) -> Unit,
+    onCommitteeRulingHof: (String, Boolean) -> Unit = { _, _ -> },
+    onConductJerseyCeremony: (String) -> Unit = {},
     onStep3Progression: () -> Unit,
     onHireCoach: (String, String) -> Unit,
     onSetInsurance: (String) -> Unit,
     onOpenTeamDetail: (Team) -> Unit,
+    onOpenVenuesHub: () -> Unit = {},
     onFinishStep: (Int) -> Unit
 ) {
     val wiz = league.offseasonWizard
@@ -72,12 +75,47 @@ fun OffseasonStep1To5Content(
             }
         }
         2 -> {
+            var showCommitteeModal by remember { mutableStateOf(false) }
+            var showJerseyModal by remember { mutableStateOf(false) }
+            val eligibleRetirees = remember(league.retiredPlayers, league.hallOfFame, league.year) {
+                com.example.engine.HallOfFameEngine.evaluateEligibleBallot(league)
+            }
+            val waitingCount = remember(league.retiredPlayers, league.hallOfFame, league.year) {
+                com.example.engine.HallOfFameEngine.waitingPeriodCount(league)
+            }
+            val ceremonyOffers = remember(league.offseasonWizard.jerseyCeremonies, league.hallOfFame, league.retiredPlayers) {
+                com.example.engine.JerseyRetirementEngine.buildCeremonyOffers(league)
+            }
+            val pendingCeremonies = ceremonyOffers.count { !it.completed }
             val candidates = league.players.filter { it.id in wiz.hofBallotCandidateIds }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("HALL OF FAME BALLOT", style = MaterialTheme.typography.titleMedium, color = BroadcastAmber)
-                if (candidates.isEmpty()) {
-                    Text("No retiring superstars eligible on this year's ballot.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                } else {
+                Text("HALL OF FAME COMMITTEE BALLOT", style = MaterialTheme.typography.titleMedium, color = BroadcastAmber)
+                Button(
+                    onClick = { showCommitteeModal = true },
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_hof_committee_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = BroadcastBg)
+                ) {
+                    Text("🏛️ Open Class Reveal & Committee Ballot (${eligibleRetirees.size})")
+                }
+                if (ceremonyOffers.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { showJerseyModal = true },
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_jersey_ceremony_btn"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (pendingCeremonies > 0) BroadcastAmber else BroadcastEmerald)
+                    ) {
+                        Text(
+                            if (pendingCeremonies > 0) "🎖️ Jersey Retirement Ceremony ($pendingCeremonies Ready)"
+                            else "🎖️ Jersey Retirement Ceremonies (Complete ✓)"
+                        )
+                    }
+                }
+                if (eligibleRetirees.isEmpty() && candidates.isEmpty()) {
+                    Text(
+                        text = "No nominees eligible yet (3-year waiting period). $waitingCount retiree(s) waiting.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                } else if (eligibleRetirees.isEmpty()) {
                     candidates.forEach { p ->
                         val team = league.teams.find { it.id == p.teamId }
                         val isInducted = p.id in wiz.hofInductedIds
@@ -117,8 +155,27 @@ fun OffseasonStep1To5Content(
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wiz_step2_btn"),
                     colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg)
                 ) {
-                    Text("Certify Hall of Fame Ballot ->")
+                    Text("Certify Hall of Fame Class ->")
                 }
+            }
+            if (showCommitteeModal) {
+                HallOfFameVotingModal(
+                    league = league,
+                    onCommitteeRuling = onCommitteeRulingHof,
+                    onCertifyClass = {
+                        showCommitteeModal = false
+                        onFinishStep(2)
+                    },
+                    onDismiss = { showCommitteeModal = false }
+                )
+            }
+            if (showJerseyModal) {
+                JerseyRetirementModal(
+                    league = league,
+                    offers = ceremonyOffers,
+                    onRetireJersey = onConductJerseyCeremony,
+                    onDismiss = { showJerseyModal = false }
+                )
             }
         }
         3 -> {
@@ -233,6 +290,13 @@ fun OffseasonStep1To5Content(
                             Text("Manage", style = MaterialTheme.typography.labelSmall, color = BroadcastAmber)
                         }
                     }
+                }
+                Button(
+                    onClick = onOpenVenuesHub,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wiz_step5_venues_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = BroadcastSky, contentColor = BroadcastBg)
+                ) {
+                    Text("Open Venues & Relocation Hub")
                 }
                 Button(
                     onClick = { onFinishStep(5) },

@@ -93,6 +93,8 @@ fun TeamDepthChartModal(
                 )
             }
 
+            ArenaRaftersBannerStrip(team = team)
+
             OutlinedButton(
                 onClick = { onOpenTeamDossier(team) },
                 modifier = Modifier.fillMaxWidth().height(48.dp)

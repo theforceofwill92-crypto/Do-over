@@ -18,7 +18,11 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Stadium
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.ui.platform.LocalView
+import com.example.util.BroadcastCue
+import com.example.util.BroadcastFeedback
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -69,8 +73,12 @@ fun DeskScreen(
     onOpenPlayerDetail: (Player) -> Unit = {},
     onOpenDeadlineDay: () -> Unit = {},
     onTickerNavigate: (targetType: String, targetId: String?) -> Unit = { _, _ -> },
+    onRespondCrisis: () -> Unit = {},
+    onOpenRelocation: () -> Unit = {},
+    onOpenHub: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
     val regWeeks = SportsConfig.totalRegularWeeks(league.sport, league.alignment.byeWeeksPerTeam)
     val maxPlayoffWeek = PostseasonEngine.maxPlayoffWeekFor(league)
     val isOffseasonReady = league.week > maxPlayoffWeek || league.lockoutState.stage == 3
@@ -132,6 +140,10 @@ fun DeskScreen(
         league.alignment.promisedExpansionCity?.let { city ->
             add(DeskAlertData("EXPANSION PROMISED: $city", "Open the Front Office Expansion Module to launch.", BroadcastEmerald, onGoToOffice))
         }
+        val pendingReloc = league.pendingRelocationBids.count { it.status == "PENDING" }
+        if (pendingReloc > 0) {
+            add(DeskAlertData("STADIUM & RELOCATION ($pendingReloc PENDING)", "Review arena subsidy battles or approve a franchise move.", BroadcastAmber, onOpenRelocation))
+        }
     }
 
     LazyColumn(
@@ -145,7 +157,8 @@ fun DeskScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 com.example.ui.components.NewsTickerBanner(
                     league = league,
-                    onNavigate = onTickerNavigate
+                    onNavigate = onTickerNavigate,
+                    onRespondCrisis = onRespondCrisis
                 )
                 LiveSportsTalkTicker(league = league)
             }
@@ -208,7 +221,15 @@ fun DeskScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
-                        onClick = if (isOffseasonReady) onStartOffseasonWizard else onSimWeek,
+                        onClick = {
+                            BroadcastFeedback.trigger(
+                                view,
+                                if (isOffseasonReady) BroadcastCue.FANFARE else BroadcastCue.CLICK,
+                                league.soundEffectsEnabled,
+                                league.hapticsEnabled
+                            )
+                            if (isOffseasonReady) onStartOffseasonWizard() else onSimWeek()
+                        },
                         enabled = league.activeCrisis == null,
                         modifier = Modifier
                             .weight(1.25f)
@@ -300,6 +321,13 @@ fun DeskScreen(
                     tint = if (prUrgent) BroadcastRed else BroadcastSky,
                     tag = "open_pr_drawer_button",
                     onClick = onOpenPrDrawer
+                )
+                QuickDeskChip(
+                    label = if (league.pendingRelocationBids.any { it.status == "PENDING" }) "Arenas (!)" else "Hub Suite",
+                    icon = Icons.Filled.Stadium,
+                    tint = BroadcastAmber,
+                    tag = "open_desk_hub_button",
+                    onClick = onOpenHub
                 )
                 if (isPreSeason) {
                     QuickDeskChip(

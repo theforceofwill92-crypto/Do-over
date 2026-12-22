@@ -28,7 +28,8 @@ object LeagueGenerator {
         customStartCash: Double? = null,
         customSalaryCap: Double? = null,
         customRevenueSharing: Int = 20,
-        customTeamCount: Int? = null
+        customTeamCount: Int? = null,
+        simPace: String = "balanced"
     ): LeagueState {
         val rng = Random(seed)
         val sportMeta = SportsConfig.sports[sport] ?: SportsConfig.sports.getValue("football")
@@ -217,7 +218,13 @@ object LeagueGenerator {
                 playoffPreset = sportMeta.defaultPlayoffPreset,
                 finalsFormat = sportMeta.defaultFinalsFormat,
                 worldChampionshipFormat = if (eraMeta.isGlobal) "finalFour" else "neutralSuperBowl",
-                singleTableStandings = (sport == "soccer")
+                singleTableStandings = (sport == "soccer"),
+                unlockedRegions = if (eraId == "global_superleague" || eraMeta.isGlobal) {
+                    listOf("USA", "NorthAmerica", "Europe", "SouthAmerica", "AsiaOceania")
+                } else {
+                    listOf("USA")
+                },
+                worldChampionshipActive = (eraId == "global_superleague" || eraMeta.isGlobal)
             ),
             broadcastDeals = initialBroadcast,
             rivalLeague = if (rivalActive) {
@@ -259,12 +266,17 @@ object LeagueGenerator {
             baseYear = eraMeta.startYear,
             existingPicks = emptyList()
         )
-        return aligned.copy(
-            schedule = schedule,
-            newsTicker = initNews,
-            sportsTalkFeed = initialTalk,
-            draftPicks = initialPicks
+        val withNumbers = JerseyRetirementEngine.ensureLeagueJerseyNumbers(
+            aligned.copy(
+                simPace = simPace,
+                schedule = schedule,
+                newsTicker = initNews,
+                sportsTalkFeed = initialTalk,
+                draftPicks = initialPicks
+            ),
+            seed = seed
         )
+        return RivalryEngine.ensureSeedRivalries(withNumbers)
     }
 
     fun generatePlayer(

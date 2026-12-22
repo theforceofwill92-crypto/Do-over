@@ -112,6 +112,7 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
             BroadcastHeader(
                 league = league,
                 onOpenArchive = { viewModel.setShowLegacyArchive(true) },
+                onOpenHub = { viewModel.openLeagueHub(true) },
                 onOpenDevDrawer = { viewModel.openDebugEventTester(true) }
             )
         },
@@ -175,7 +176,10 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onOpenDisciplineDesk = { viewModel.openDisciplineDesk(true) },
                     onOpenPlayerDetail = viewModel::openPlayerDetail,
                     onOpenDeadlineDay = { viewModel.openTradeDeadlineDay(true) },
-                    onTickerNavigate = viewModel::navigateFromTicker
+                    onTickerNavigate = viewModel::navigateFromTicker,
+                    onRespondCrisis = viewModel::focusActiveCrisis,
+                    onOpenRelocation = { viewModel.openRelocationDesk(true) },
+                    onOpenHub = { viewModel.openLeagueHub(true) }
                 )
                 CommishTab.STANDINGS -> StandingsScreen(
                     league = league,
@@ -228,7 +232,9 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onUpgradeReplayTech = viewModel::upgradeReplayTech,
                     onAdjustRefPay = viewModel::adjustRefereePay,
                     onReprimandCrew = viewModel::reprimandRefCrew,
-                    onGoToMediaHub = { viewModel.selectTab(CommishTab.MEDIA) }
+                    onGoToMediaHub = { viewModel.selectTab(CommishTab.MEDIA) },
+                    onSetSimPace = viewModel::setSimPace,
+                    onOpenVenuesHub = { viewModel.openVenuesHub(true) }
                 )
             }
         }
@@ -295,6 +301,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 crisis = league.activeCrisis,
                 flaggedGame = flaggedGame,
                 onInspectBoxScore = viewModel::openBoxScore,
+                soundEnabled = league.soundEffectsEnabled,
+                hapticsEnabled = league.hapticsEnabled,
                 onSelectOption = viewModel::resolveCrisis
             )
         }
@@ -389,6 +397,7 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
         uiState.showMultiExpansionModal -> {
             MultiTeamExpansionModal(
                 league = league,
+                onUnlockRegion = viewModel::unlockExpansionRegion,
                 onLaunchMultiExpansion = viewModel::runMultiTeamExpansionDraft,
                 onDismiss = { viewModel.openMultiExpansionModal(false) }
             )
@@ -429,6 +438,7 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
             DivisionEditorModal(
                 league = league,
                 onSaveAlignment = viewModel::saveCustomAlignment,
+                onCreateOverseasConference = viewModel::createOverseasConference,
                 onDismiss = { viewModel.openDivisionEditor(false) }
             )
         }
@@ -489,6 +499,90 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onDismiss = { viewModel.openTeamDetail(null) }
             )
         }
+        uiState.showLeagueHub -> {
+            LeagueHubDrawer(
+                league = league,
+                onOpenAwardsGala = { viewModel.openAwardsGala(true) },
+                onOpenBoardroom = { viewModel.openBoardroom(true) },
+                onOpenRelocation = { viewModel.openVenuesHub(true) },
+                onOpenRivalries = { viewModel.openRivalries(true) },
+                onOpenSaveSlots = { viewModel.openSaveSlots(true) },
+                onDismiss = { viewModel.openLeagueHub(false) }
+            )
+        }
+        uiState.showVenuesHub -> {
+            StadiumRelocationHubModal(
+                league = league,
+                onRoutineRefresh = viewModel::refreshTeamVenue,
+                onLuxuryExpansion = viewModel::upgradeTeamLuxurySuites,
+                onNegotiateMayor = viewModel::negotiateTeamMayor,
+                onApproveRelocation = viewModel::approveVenueRelocation,
+                onBrokerG4Loan = viewModel::brokerTeamG4Loan,
+                onVetoRelocation = viewModel::vetoTeamRelocation,
+                onDismiss = { viewModel.openVenuesHub(false) }
+            )
+        }
+        uiState.showAwardsGala && uiState.activeAwardsGala != null -> {
+            val gala = uiState.activeAwardsGala!!
+            AnnualAwardsGalaModal(
+                league = league,
+                gala = gala,
+                proceedToOffseasonLabel = if (uiState.pendingOffseasonAfterGala) "Begin Offseason" else null,
+                onOpenPlayerId = { pid ->
+                    league.players.find { it.id == pid }?.let { player ->
+                        viewModel.openAwardsGala(false)
+                        viewModel.openPlayerDetail(player)
+                    }
+                },
+                onProceedToOffseason = if (uiState.pendingOffseasonAfterGala) viewModel::proceedFromGalaToOffseason else null,
+                onDismiss = { viewModel.openAwardsGala(false) }
+            )
+        }
+        uiState.showBoardroom -> {
+            BoardOfGovernorsModal(
+                league = league,
+                onLobbyOwner = viewModel::lobbyBoardOwner,
+                onOpenTeam = { team ->
+                    viewModel.openBoardroom(false)
+                    viewModel.openTeamDetail(team)
+                },
+                onDismiss = { viewModel.openBoardroom(false) }
+            )
+        }
+        uiState.showRelocationDesk -> {
+            RelocationAndArenaModal(
+                league = league,
+                onGenerateBid = viewModel::generateRelocationBid,
+                onApproveSubsidy = viewModel::resolveRelocationSubsidy,
+                onForcePrivate = viewModel::resolveRelocationPrivate,
+                onApproveRelocation = viewModel::resolveRelocationApproveMove,
+                onRejectBid = viewModel::resolveRelocationReject,
+                onDismiss = { viewModel.openRelocationDesk(false) }
+            )
+        }
+        uiState.showRivalries -> {
+            RivalriesModal(
+                league = league,
+                onOpenTeam = { team ->
+                    viewModel.openRivalries(false)
+                    viewModel.openTeamDetail(team)
+                },
+                onDismiss = { viewModel.openRivalries(false) }
+            )
+        }
+        uiState.showSaveSlots -> {
+            SaveSlotsModal(
+                league = league,
+                saveSlots = uiState.saveSlots,
+                onSaveToSlot = viewModel::saveCurrentToSlot,
+                onLoadSlot = viewModel::loadLeagueFromSlot,
+                onDeleteSlot = viewModel::deleteSaveSlot,
+                onStartNewInSlot = viewModel::startNewDynastyInSlot,
+                onToggleSound = viewModel::setSoundEffectsEnabled,
+                onToggleHaptics = viewModel::setHapticsEnabled,
+                onDismiss = { viewModel.openSaveSlots(false) }
+            )
+        }
         uiState.showLegacyArchive -> {
             LegacyArchiveModal(
                 entries = uiState.legacyArchive,
@@ -505,10 +599,13 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onSelectStep = viewModel::selectOffseasonStep,
                 onStep1MintRing = viewModel::runOffseasonStep1Mint,
                 onStep2Ballot = viewModel::castOffseasonHofBallot,
+                onCommitteeRulingHof = viewModel::ruleOnHofNominee,
+                onConductJerseyCeremony = viewModel::conductJerseyCeremony,
                 onStep3Progression = viewModel::runOffseasonStep3Progression,
                 onHireCoach = viewModel::hireOffseasonCoach,
                 onSetInsurance = viewModel::setInsuranceTier,
                 onOpenTeamDetail = { team -> viewModel.openTeamDetail(team) },
+                onOpenVenuesHub = { viewModel.openVenuesHub(true) },
                 onSignBroadcast = viewModel::signBroadcastDeal,
                 onSignSponsor = viewModel::signSponsorDeal,
                 onRefreshSponsors = viewModel::refreshSatiricalSponsors,

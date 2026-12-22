@@ -23,10 +23,13 @@ fun OffseasonWizardModal(
     onSelectStep: (Int) -> Unit,
     onStep1MintRing: () -> Unit,
     onStep2Ballot: (String, Boolean) -> Unit,
+    onCommitteeRulingHof: (String, Boolean) -> Unit = { _, _ -> },
+    onConductJerseyCeremony: (String) -> Unit = {},
     onStep3Progression: () -> Unit,
     onHireCoach: (String, String) -> Unit,
     onSetInsurance: (String) -> Unit,
     onOpenTeamDetail: (Team) -> Unit,
+    onOpenVenuesHub: () -> Unit = {},
     onSignBroadcast: (BroadcastDeal) -> Unit,
     onSignSponsor: (SponsorDeal) -> Unit,
     onRefreshSponsors: () -> Unit,
@@ -101,10 +104,13 @@ fun OffseasonWizardModal(
                     league = league,
                     onStep1MintRing = onStep1MintRing,
                     onStep2Ballot = onStep2Ballot,
+                    onCommitteeRulingHof = onCommitteeRulingHof,
+                    onConductJerseyCeremony = onConductJerseyCeremony,
                     onStep3Progression = onStep3Progression,
                     onHireCoach = onHireCoach,
                     onSetInsurance = onSetInsurance,
                     onOpenTeamDetail = onOpenTeamDetail,
+                    onOpenVenuesHub = onOpenVenuesHub,
                     onFinishStep = onFinishStep
                 )
             } else {

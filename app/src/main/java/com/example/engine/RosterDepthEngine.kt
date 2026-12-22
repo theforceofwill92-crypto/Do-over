@@ -70,8 +70,19 @@ object RosterDepthEngine {
                         ?: mutableFa.filter { it.salaryMillions <= room }.maxByOrNull { it.rating }
                     if (candidate != null) {
                         mutableFa.removeAll { it.id == candidate.id }
+                        val retiredNums = team.retiredNumbers.map { it.number }.toSet()
+                        val takenNums = mutablePlayers.filter { it.teamId == team.id }.map { it.jerseyNumber }.toSet()
+                        val safeJersey = if (candidate.jerseyNumber in 0..99 &&
+                            candidate.jerseyNumber !in retiredNums &&
+                            candidate.jerseyNumber !in takenNums
+                        ) {
+                            candidate.jerseyNumber
+                        } else {
+                            JerseyRetirementEngine.assignAvailableNumber(takenNums, retiredNums)
+                        }
                         val signed = candidate.copy(
                             teamId = team.id,
+                            jerseyNumber = safeJersey,
                             milestones = (candidate.milestones + "$year Emergency FA Signing (${team.abbreviation})").distinct().takeLast(10)
                         )
                         mutablePlayers += signed

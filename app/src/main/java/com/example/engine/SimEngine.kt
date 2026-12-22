@@ -328,7 +328,11 @@ object SimEngine {
             val effSponsor: (SponsorDeal?) -> Double = { d ->
                 if (d == null) 0.0 else if (d.slashedByDemandFailure) d.annualValueMillions * 0.5 else d.annualValueMillions
             }
-            val apparelRev = effSponsor(currentState.leagueSponsors.apparel) * (if (currentState.merchBoostActive) 1.15 else 1.0)
+            val ceremonyBoostTeams = teamsMap.values.count { it.merchBoostSeasonYear == currentState.year }
+            val ceremonyMerchMult = 1.0 + if (teamsMap.isNotEmpty()) (ceremonyBoostTeams.toDouble() / teamsMap.size) * 0.10 else 0.0
+            val apparelRev = effSponsor(currentState.leagueSponsors.apparel) *
+                (if (currentState.merchBoostActive) 1.15 else 1.0) *
+                ceremonyMerchMult
             val bettingRev = effSponsor(currentState.leagueSponsors.betting) * (if (currentState.propBetsBanned) 0.75 else 1.0)
             val weeklySponsor = (
                 apparelRev +
@@ -338,11 +342,12 @@ object SimEngine {
                 ) / regWeeks.toDouble()
             val concessionsMult = if (currentState.concessionsPenaltyActive) 0.88 else 1.0
             val weeklyNamingRights = (teamsMap.values.sumOf { it.namingRights?.annualRevenueMillions ?: 0.0 } / (regWeeks.toDouble() * 4.0)) * concessionsMult
+            val luxuryGateBonus = teamsMap.values.count { it.luxurySuiteBoost } * 0.20 * concessionsMult
             val sharingStabilizer = (currentState.revenueSharingRate / 25.0) * 0.45
             val leagueOwnedDrain = teamsMap.values.count { it.isLeagueOwned } * 1.4
             val replayTechCost = if ("automated_officiating" in currentState.alignment.leagueRules) 0.4 else 0.0
             val nonUsSalaryPremiumCost = teamsMap.values.count { it.country != "USA" } * 0.25
-            val netWeekly = (weeklyMedia * mogulTvMult) + weeklySponsor + weeklyNamingRights + sharingStabilizer + 1.0 - leagueOwnedDrain - replayTechCost - nonUsSalaryPremiumCost
+            val netWeekly = (weeklyMedia * mogulTvMult) + weeklySponsor + weeklyNamingRights + luxuryGateBonus + sharingStabilizer + 1.0 - leagueOwnedDrain - replayTechCost - nonUsSalaryPremiumCost
             cash = ((cash + netWeekly) * 10.0).roundToInt() / 10.0
 
             // Rule drift
@@ -566,6 +571,38 @@ object SimEngine {
             pendingNewlyPassedRules = nextPendingRules,
             firedReason = firedReason
         )
+        // Update rivalry heat & records for all games completed this week
+        var rivalryState = RivalryEngine.ensureSeedRivalries(intermediateState)
+        val tLookup = rivalryState.teams.associateBy { it.id }
+        rivalryState.schedule.filter { it.week == currentWeek && it.played && it.boxScore != null }.forEach { pg ->
+            val h = tLookup[pg.homeId]
+            val a = tLookup[pg.awayId]
+            val b = pg.boxScore
+            if (h != null && a != null && b != null) {
+                rivalryState = RivalryEngine.recordGameResult(
+                    state = rivalryState,
+                    game = pg,
+                    homeTeam = h,
+                    awayTeam = a,
+                    homeScore = b.homeScore,
+                    awayScore = b.awayScore,
+                    isPlayoff = pg.isPlayoff
+                )
+            }
+        }
+        // Boost broadcast hype for upcoming rivalry clashes next week
+        val nextWeek = currentWeek + 1
+        val hypedSchedule = rivalryState.schedule.map { g ->
+            if (g.week == nextWeek && !g.played) {
+                val bonus = RivalryEngine.matchupHypeBonus(rivalryState, g.homeId, g.awayId)
+                if (bonus > 0) g.copy(hypeScore = (g.hypeScore + bonus).coerceAtMost(99)) else g
+            } else g
+        }
+        intermediateState = rivalryState.copy(schedule = hypedSchedule)
+        // Periodic arena/relocation funding bid check (calm ~10% weekly chance when aging arenas exist)
+        if (!isWeekCanceledByLockout && currentWeek in 4..regWeeks && rng.nextDouble() < 0.10) {
+            intermediateState = RelocationEngine.generateBidIfNeeded(intermediateState, rng, force = false)
+        }
         if (intermediateState.firedReason == null) {
             val midSeasonFired = EndgameEngine.evaluateMidSeasonFiringTriggers(intermediateState)
             if (midSeasonFired != null) {
@@ -580,6 +617,11 @@ object SimEngine {
             val teamsLookup = intermediateState.teams.associateBy { it.id }
             val extraNews = intermediateState.newsTicker.toMutableList()
 
+            val poachMult = CrisisDirector.paceProfileFor(intermediateState.simPace).rivalPoachMultiplier
+            val moraleThreshold = if (poachMult >= 2.0) 58 else 40
+            val ratingThreshold = if (poachMult >= 2.0) 78 else 82
+            val defectionHypeGain = (20 * poachMult).toInt()
+
             for (idx in updatedPlayers.indices) {
                 val p = updatedPlayers[idx]
                 if (p.bannedForLife || p.id in rival.poachedPlayers) continue
@@ -587,10 +629,10 @@ object SimEngine {
                 val moraleShift = if (teamScheme == "Hardliner" && p.grievanceTag != null) -2 else 0
                 val nextMorale = (p.morale + moraleShift).coerceIn(10, 100)
 
-                if (p.flightRiskWeeks >= 1 && p.rating >= 82) {
-                    // 1-week window expired without intervention -> defects to Rival (+20 Rival Hype)
+                if (p.flightRiskWeeks >= 1 && p.rating >= ratingThreshold) {
+                    // 1-week window expired without intervention -> defects to Rival
                     rival = rival.copy(
-                        hype = (rival.hype + 20).coerceAtMost(100),
+                        hype = (rival.hype + defectionHypeGain).coerceAtMost(100),
                         poachedPlayers = (rival.poachedPlayers + p.id).distinct()
                     )
                     updatedPlayers[idx] = p.copy(morale = nextMorale, flightRiskWeeks = 0)
@@ -601,10 +643,12 @@ object SimEngine {
                             year = currentState.year,
                             week = currentWeek,
                             category = "LABOR",
-                            headline = "DEFECTION: ${p.name} jumps to ${rival.name} (+20 Rival Hype)!"
+                            headline = "DEFECTION: ${p.name} jumps to ${rival.name} (+$defectionHypeGain Rival Hype)!",
+                            targetType = "player",
+                            targetId = p.id
                         )
                     )
-                } else if (nextMorale < 40 && p.rating >= 82 && p.flightRiskWeeks == 0) {
+                } else if (nextMorale < moraleThreshold && p.rating >= ratingThreshold && p.flightRiskWeeks == 0) {
                     updatedPlayers[idx] = p.copy(
                         morale = nextMorale,
                         flightRiskWeeks = 1,
@@ -617,7 +661,9 @@ object SimEngine {
                             year = currentState.year,
                             week = currentWeek,
                             category = "LABOR",
-                            headline = "FLIGHT RISK: ${p.displayNameWithNickname()} (${nextMorale}% morale) may defect in 1 week!"
+                            headline = "FLIGHT RISK: ${p.displayNameWithNickname()} ($nextMorale% morale) may defect in 1 week!",
+                            targetType = "player",
+                            targetId = p.id
                         )
                     )
                 } else if (moraleShift != 0) {
@@ -646,7 +692,8 @@ object SimEngine {
             }
         }
 
-        // Tick down pending multi-act crisis escalations (1-2 weeks between acts)
+        // Tick down crisis cooldown (1 per simulated week) & pending multi-act escalations
+        intermediateState = CrisisDirector.tickWeeklyCooldown(intermediateState)
         if (intermediateState.pendingCrisisActs.isNotEmpty()) {
             val decremented = intermediateState.pendingCrisisActs.map { p ->
                 p.copy(weeksUntilDue = (p.weeksUntilDue - 1).coerceAtLeast(0))
@@ -684,24 +731,9 @@ object SimEngine {
                 }
                 intermediateState = prepared.copy(activeCrisis = nextActCrisis)
             } else if (currentWeek <= regWeeks) {
-                val noPendingMultiAct = intermediateState.pendingCrisisActs.isEmpty()
-                val batchAResult = if (noPendingMultiAct) {
-                    com.example.data.CrisisBatchACatalog.evaluateWeeklyBatchACrisis(intermediateState, rng)
-                } else null
-                if (batchAResult != null) {
-                    intermediateState = batchAResult.first.copy(activeCrisis = batchAResult.second)
-                } else {
-                    val batchBResult = if (noPendingMultiAct) {
-                        com.example.data.CrisisBatchBCatalog.evaluateWeeklyBatchBCrisis(intermediateState, rng)
-                    } else null
-                    if (batchBResult != null) {
-                        intermediateState = batchBResult.first.copy(activeCrisis = batchBResult.second)
-                    } else {
-                        val crisis = CrisisData.evaluateWeeklyCrisis(intermediateState, rng)
-                        if (crisis != null) {
-                            intermediateState = intermediateState.copy(activeCrisis = crisis)
-                        }
-                    }
+                val directorResult = CrisisDirector.evaluateWeeklyCrisis(intermediateState, rng)
+                if (directorResult != null) {
+                    intermediateState = directorResult.first.copy(activeCrisis = directorResult.second)
                 }
             }
             if (intermediateState.activeCrisis == null && intermediateState.week in (regWeeks + 1)..maxPlayoffWeek) {
@@ -981,7 +1013,7 @@ object SimEngine {
             finalsSeriesSummary = null,
             disasterDraftPriorityTeamId = null,
             offseasonWizard = OffseasonWizardState(active = false)
-        )
+        ).let { CrisisDirector.resetForNewSeason(it, nextYear) }
     }
 
     fun applyCrisisResolution(state: LeagueState, option: CrisisOption, rng: Random = Random.Default): LeagueState {
@@ -1008,6 +1040,7 @@ object SimEngine {
         var globalTz = state.globalBroadcastTimezone
         var lastFinalsAuctionYear = state.lastFinalsAuctionYear
         var lastGlobalTzYear = state.lastGlobalTimezoneYear
+        var shortRestFlexGames = state.shortRestFlexGames
         val news = state.newsTicker.toMutableList()
 
         // Automatic Insurance Reimbursement on covered disaster / lockout / injury / blackout payouts
@@ -1108,6 +1141,7 @@ object SimEngine {
                 teams = teams.map { t ->
                     if (t.id in flexedTeamIds) t.copy(fatigue = (t.fatigue + 10).coerceAtMost(40)) else t
                 }
+                shortRestFlexGames += 1
             }
             option.specialEffect.startsWith("stadium_public:") ||
                 option.specialEffect.startsWith("stadium_private:") ||
@@ -1264,6 +1298,7 @@ object SimEngine {
             lastFinalsAuctionYear = lastFinalsAuctionYear,
             lastGlobalTimezoneYear = lastGlobalTzYear,
             activeCrisis = null,
+            shortRestFlexGames = shortRestFlexGames,
             firedReason = firedReason,
             newsTicker = news.take(40)
         )
@@ -1277,10 +1312,17 @@ object SimEngine {
             eventCategory,
             "${crisis.title}: ${option.label}"
         )
-        return if (com.example.data.CrisisBatchBCatalog.isBatchBKey(crisis.eventKey) || option.specialEffect.startsWith("batchb_")) {
+        val resolved = if (com.example.data.CrisisBatchBCatalog.isBatchBKey(crisis.eventKey) || option.specialEffect.startsWith("batchb_")) {
             CrisisBatchBEffects.applyBatchBResolution(withTalk, option, crisis, rng)
         } else {
             CbaBargainingEngine.applyBatchAResolution(withTalk, option, crisis, rng)
+        }
+        val hasQueuedNextAct = crisis.eventKey.isNotBlank() &&
+            resolved.pendingCrisisActs.any { it.eventKey == crisis.eventKey }
+        return if (resolved.activeCrisis == null && !hasQueuedNextAct) {
+            CrisisDirector.recordCrisisResolved(resolved, crisis)
+        } else {
+            resolved
         }
     }
 }

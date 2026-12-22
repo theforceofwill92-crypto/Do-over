@@ -29,6 +29,7 @@ import com.example.ui.theme.*
 @Composable
 fun MultiTeamExpansionModal(
     league: LeagueState,
+    onUnlockRegion: (String) -> Unit = {},
     onLaunchMultiExpansion: (
         cities: List<String>,
         protectionLimit: Int,
@@ -41,14 +42,20 @@ fun MultiTeamExpansionModal(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val openMarkets = remember(league.openMarketPool, league.teams) {
-        val cityNames = league.openMarketPool.ifEmpty { WorldMarkets.refreshOpenMarketPool(league.teams) }
-        cityNames.mapNotNull { WorldMarkets.findByCity(it) }.ifEmpty { WorldMarkets.all132.take(10) }
+    val unlockedRegions = league.alignment.unlockedRegions.ifEmpty { listOf("USA") }
+    val openMarkets = remember(unlockedRegions) {
+        WorldMarkets.unlockedMarkets(unlockedRegions)
     }
 
     var step by remember { mutableIntStateOf(1) } // 1 = Cities & Indemnity, 2 = Brand & Rules, 3 = 8-Rd Snake Draft Preview
-    var selectedCities by remember(openMarkets) {
-        mutableStateOf(openMarkets.take(2).map { it.city }.toSet())
+    var selectedCities by remember(league.alignment.unlockedRegions) {
+        mutableStateOf(
+            openMarkets
+                .filter { WorldMarkets.existingTeamCountForCity(it, league.teams) < WorldMarkets.maxTeamsForCity(it) }
+                .take(2)
+                .map { it.city }
+                .toSet()
+        )
     }
     var customNames by remember(openMarkets) {
         mutableStateOf(openMarkets.associate { it.city to it.defaultNickname })
@@ -129,50 +136,23 @@ fun MultiTeamExpansionModal(
 
             when (step) {
                 1 -> {
-                    Text(
-                        text = "EVALUATE 10 OPEN MARKETS (${selectedCities.size}/4 SELECTED • MIN 2)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BroadcastSky
+                    TerritoryUnlockBar(
+                        league = league,
+                        onUnlockRegion = onUnlockRegion
                     )
-                    openMarkets.forEach { wm ->
-                        val isSelected = wm.city in selectedCities
-                        val hasConflict = wm.city in bigMarketConflicts
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) BroadcastEmerald.copy(alpha = 0.14f) else BroadcastSurfaceElevated)
-                                .border(1.dp, if (isSelected) BroadcastEmerald else BroadcastBorder, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    selectedCities = if (isSelected) {
-                                        if (selectedCities.size > 1) selectedCities - wm.city else selectedCities
-                                    } else if (selectedCities.size < 4) {
-                                        selectedCities + wm.city
-                                    } else selectedCities
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${wm.city}, ${wm.country} • Tier ${wm.marketTier}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (isSelected) BroadcastEmerald else TextPrimary
-                                )
-                                Text(
-                                    text = "${wm.stadiumName} • ${wm.continentBloc}" + if (hasConflict) " • Territorial Conflict" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (hasConflict) BroadcastAmber else TextSecondary
-                                )
-                            }
-                            Text(
-                                text = "+$${wm.bidFeeMillions.toInt()}M",
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                color = BroadcastAmber
-                            )
+                    TierOrganizedMarketBrowser(
+                        league = league,
+                        selectedCities = selectedCities,
+                        bigMarketConflicts = bigMarketConflicts,
+                        onToggleCity = { wm ->
+                            val isSelected = wm.city in selectedCities
+                            selectedCities = if (isSelected) {
+                                if (selectedCities.size > 1) selectedCities - wm.city else selectedCities
+                            } else if (selectedCities.size < 4) {
+                                selectedCities + wm.city
+                            } else selectedCities
                         }
-                    }
+                    )
 
                     if (bigMarketConflicts.isNotEmpty()) {
                         Column(
@@ -376,7 +356,7 @@ fun MultiTeamExpansionModal(
                             color = TextSecondary
                         )
                         Text(
-                            text = if (overseasCount > 0) "Realignment: $overseasCount overseas club(s) will route to Global/Regional divisions automatically." else "Realignment: Domestic clubs balance evenly across conferences.",
+                            text = if (overseasCount > 0) "Realignment: $overseasCount overseas club(s) will start in coastal North American divisions until you create a dedicated conference in Alignment." else "Realignment: Domestic clubs balance evenly across conferences.",
                             style = MaterialTheme.typography.bodySmall,
                             color = BroadcastSky
                         )

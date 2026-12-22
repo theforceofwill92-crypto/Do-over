@@ -44,6 +44,7 @@ fun DraftLotteryModal(
     onFinalizeAndLaunchSeason: (DraftLotteryResult) -> Unit,
     onCancel: () -> Unit
 ) {
+    val view = androidx.compose.ui.platform.LocalView.current
     val totalSlots = result.reveals.size
     // revealedCount = how many envelopes from #totalSlots down to #1 have been opened
     var revealedCount by remember(result.draftYear) { mutableStateOf(0) }
@@ -53,6 +54,12 @@ fun DraftLotteryModal(
     }
     val latestReveal = revealedEntries.lastOrNull()
     val allRevealed = revealedCount >= totalSlots
+    LaunchedEffect(revealedCount) {
+        if (revealedCount > 0) {
+            val cue = if (allRevealed) com.example.util.BroadcastCue.FANFARE else com.example.util.BroadcastCue.LOTTERY_TICK
+            com.example.util.BroadcastFeedback.trigger(view, cue, league.soundEffectsEnabled, league.hapticsEnabled)
+        }
+    }
     val winnerReveal = if (allRevealed) result.reveals.firstOrNull { it.pickNumber == 1 } else null
     val nextPickNumber = if (allRevealed) null else totalSlots - revealedCount
     val isDrawing = !allRevealed && revealedCount > 0

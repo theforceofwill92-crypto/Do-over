@@ -11,6 +11,7 @@ data class LeagueState(
     val year: Int = 2026,
     val week: Int = 1,
     val seasonsCompleted: Int = 0,
+    val simPace: String = "balanced", // "calm" | "balanced" | "chaos"
     val firedReason: String? = null,
     val isRetired: Boolean = false,
     val championshipsAwarded: Int = 0,
@@ -48,8 +49,13 @@ data class LeagueState(
     val schedule: List<ScheduledGame> = emptyList(),
     val activeCrisis: ActiveCrisis? = null,
     val pendingCrisisActs: List<PendingCrisisAct> = emptyList(),
+    val crisisCooldownWeeks: Int = 0,
+    val crisesThisSeason: Int = 0,
+    val recentCrisisHistory: List<CrisisHistoryEntry> = emptyList(),
+    val shortRestFlexGames: Int = 0,
     val newsTicker: List<NewsItem> = emptyList(),
     val hallOfFame: List<HallOfFameEntry> = emptyList(),
+    val retiredPlayers: List<RetiredPlayerRecord> = emptyList(),
     val recordBook: Map<String, RecordEntry> = emptyMap(),
     val championsHistory: List<ChampionRecord> = emptyList(),
     val notableArchiveGames: List<ScheduledGame> = emptyList(),
@@ -102,7 +108,15 @@ data class LeagueState(
     val peakSalaryCap: Double = 150.0,
     val trendHistory: List<SeasonTrendSnapshot> = emptyList(),
     val seasonAnalytics: List<SeasonAnalyticsSnapshot> = emptyList(),
-    val pendingNewlyPassedRules: List<String> = emptyList()
+    val pendingNewlyPassedRules: List<String> = emptyList(),
+    val soundEffectsEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val activeSaveSlotId: String = "slot_1",
+    val lastAwardsGala: SeasonAwardsGala? = null,
+    val awardsGalaHistory: List<SeasonAwardsGala> = emptyList(),
+    val pendingRelocationBids: List<RelocationBid> = emptyList(),
+    val rivalries: List<RivalryRecord> = emptyList(),
+    val boardLobbyUsedKeys: List<String> = emptyList()
 )
 
 data class ExpansionDraftConfig(
@@ -151,7 +165,9 @@ data class LeagueAlignment(
     val promisedExpansionCity: String? = null,
     val travelWarning: String? = null,
     val lockedMatchups: List<LockedMatchupSpec> = emptyList(),
-    val singleTableStandings: Boolean = false
+    val singleTableStandings: Boolean = false,
+    val unlockedRegions: List<String> = listOf("USA"),
+    val worldChampionshipActive: Boolean = false
 )
 
 data class BroadcastDeal(
@@ -218,7 +234,8 @@ data class RivalLeague(
 
 data class HeadCoach(
     val name: String = "",
-    val scheme: String = "Pace & Space" // "Pace & Space" | "Grind-It-Out" | "Player Developer" | "Hardliner"
+    val scheme: String = "Pace & Space", // "Pace & Space" | "Grind-It-Out" | "Player Developer" | "Hardliner"
+    val reputation: Int = 60
 )
 
 data class TeamBranding(
@@ -262,7 +279,19 @@ data class Team(
     val payroll: Double = 120.0,
     val championships: Int = 0,
     val ownerGroup: OwnerGroup = OwnerGroup(),
-    val nickname: String = ""
+    val nickname: String = "",
+    val retiredNumbers: List<RetiredNumberEntry> = emptyList(),
+    val merchBoostSeasonYear: Int = 0,
+    val stadiumName: String = "",
+    val stadiumCapacity: Int = 0,
+    val luxurySuiteBoost: Boolean = false
+)
+
+data class RetiredNumberEntry(
+    val number: Int,
+    val playerName: String,
+    val playerId: String,
+    val yearRetired: Int
 )
 
 data class PlayerSeasonLog(
@@ -308,7 +337,8 @@ data class Player(
     val pedTainted: Boolean = false,
     val potwCount: Int = 0,
     val suspensionWeeks: Int = 0,
-    val nickname: String? = null
+    val nickname: String? = null,
+    val jerseyNumber: Int = -1
 )
 
 fun Player.displayNameWithNickname(): String {
@@ -425,6 +455,11 @@ data class PendingCrisisAct(
     val weeksUntilDue: Int = 1
 )
 
+data class CrisisHistoryEntry(
+    val type: String,
+    val year: Int
+)
+
 data class NewsItem(
     val id: String,
     val year: Int,
@@ -444,7 +479,36 @@ data class HallOfFameEntry(
     val inductedYear: Int,
     val primaryTeamAbbr: String,
     val careerPeakRating: Int,
-    val careerHighlight: String
+    val careerHighlight: String,
+    val votePercent: Double = 75.0,
+    val endorsedByCommittee: Boolean = false
+)
+
+data class RetiredPlayerRecord(
+    val playerId: String,
+    val name: String,
+    val position: String,
+    val primaryTeamId: String,
+    val primaryTeamAbbr: String,
+    val retiredYear: Int,
+    val draftYear: Int,
+    val peakRating: Int,
+    val championships: Int = 0,
+    val mvps: Int = 0,
+    val allStarNods: Int = 0,
+    val potwAwards: Int = 0,
+    val careerPrimaryStat: Int = 0,
+    val careerSecondaryStat: Int = 0,
+    val careerTertiaryStat: Int = 0,
+    val isGenerational: Boolean = false,
+    val bannedForLife: Boolean = false,
+    val rivalLeagueEra: Boolean = false,
+    val pedTainted: Boolean = false,
+    val milestones: List<String> = emptyList(),
+    val yearsOnBallot: Int = 0,
+    val lastVotePercent: Double = 0.0,
+    val ballotClosed: Boolean = false,
+    val jerseyNumber: Int = -1
 )
 
 data class RecordEntry(

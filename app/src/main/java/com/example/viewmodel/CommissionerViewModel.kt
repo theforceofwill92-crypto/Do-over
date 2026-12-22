@@ -55,6 +55,16 @@ data class CommissionerUiState(
     val draftNightSession: RookieDraftNightSession? = null,
     val showBroadcastHubModal: Boolean = false,
     val showTradeDeadlineDay: Boolean = false,
+    val showLeagueHub: Boolean = false,
+    val showAwardsGala: Boolean = false,
+    val pendingOffseasonAfterGala: Boolean = false,
+    val activeAwardsGala: SeasonAwardsGala? = null,
+    val showBoardroom: Boolean = false,
+    val showRelocationDesk: Boolean = false,
+    val showVenuesHub: Boolean = false,
+    val showRivalries: Boolean = false,
+    val showSaveSlots: Boolean = false,
+    val saveSlots: List<SaveSlotMeta> = emptyList(),
     val statusMessage: String? = null
 )
 
@@ -67,11 +77,13 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch(Dispatchers.IO) {
             val saved = persistence.loadActiveLeague()
             val archive = persistence.loadLegacyArchive()
+            val slots = persistence.listSaveSlots()
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     activeLeague = saved,
-                    legacyArchive = archive
+                    legacyArchive = archive,
+                    saveSlots = slots
                 )
             }
         }
@@ -86,6 +98,8 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         }
         viewModelScope.launch(Dispatchers.IO) {
             persistence.saveActiveLeague(newState)
+            val slots = persistence.listSaveSlots()
+            _uiState.update { it.copy(saveSlots = slots) }
         }
     }
 
@@ -535,6 +549,31 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun startOffseasonWizard() {
         val current = _uiState.value.activeLeague ?: return
+        // Show the Annual Awards Gala first when entering offseason for a fresh season
+        if (current.lastAwardsGala?.year != current.year && current.lockoutState.stage < 3) {
+            val (withGala, gala) = com.example.engine.AwardsGalaEngine.recordGala(current)
+            commitLeague(withGala)
+            _uiState.update {
+                it.copy(
+                    showAwardsGala = true,
+                    activeAwardsGala = gala,
+                    pendingOffseasonAfterGala = true
+                )
+            }
+            return
+        }
+        val next = com.example.engine.OffseasonEngine.startOffseasonWizard(current)
+        commitLeague(next)
+    }
+
+    fun proceedFromGalaToOffseason() {
+        val current = _uiState.value.activeLeague ?: return
+        _uiState.update {
+            it.copy(
+                showAwardsGala = false,
+                pendingOffseasonAfterGala = false
+            )
+        }
         val next = com.example.engine.OffseasonEngine.startOffseasonWizard(current)
         commitLeague(next)
     }
@@ -552,6 +591,43 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
     fun castOffseasonHofBallot(playerId: String, induct: Boolean) {
         val current = _uiState.value.activeLeague ?: return
         commitLeague(com.example.engine.OffseasonEngine.castHofBallot(current, playerId, induct))
+    }
+
+    fun ruleOnHofNominee(playerId: String, endorse: Boolean) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.HallOfFameEngine.applyCommitteeRuling(current, playerId, endorse)
+        val msg = if (endorse) {
+            "Committee endorsed induction (+8 Union, -6 Fans)."
+        } else {
+            "Strict standards upheld (+8 Sponsors, +6 Fans, -6 Union)."
+        }
+        commitLeague(next, msg)
+    }
+
+    fun conductJerseyCeremony(playerId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.JerseyRetirementEngine.conductCeremony(current, playerId)
+        commitLeague(next, "Jersey raised to the rafters! (+8 Fans, +10% Merch)")
+    }
+
+    fun setSimPace(pace: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val profile = com.example.engine.CrisisDirector.paceProfileFor(pace)
+        commitLeague(
+            current.copy(simPace = profile.id),
+            "Simulation Pace set to ${profile.label} (Max ${profile.maxCrisesPerSeason}/yr, ${profile.cooldownWeeks}-wk cooldown)."
+        )
+    }
+
+    fun focusActiveCrisis() {
+        _uiState.update {
+            it.copy(
+                selectedBoxScoreGame = null,
+                showDebugEventTester = false,
+                showRetirementModal = false,
+                selectedTab = CommishTab.DESK
+            )
+        }
     }
 
     fun finishOffseasonStep(step: Int) {
@@ -808,7 +884,8 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         startCash: Double? = null,
         salaryCap: Double? = null,
         revenueSharingRate: Int = 20,
-        teamCount: Int? = null
+        teamCount: Int? = null,
+        simPace: String = "balanced"
     ) {
         val created = LeagueGenerator.createNewLeague(
             commissionerName = commissionerName,
@@ -820,7 +897,8 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             customStartCash = startCash,
             customSalaryCap = salaryCap,
             customRevenueSharing = revenueSharingRate,
-            customTeamCount = teamCount
+            customTeamCount = teamCount,
+            simPace = simPace
         )
         _uiState.update {
             it.copy(
@@ -1603,5 +1681,230 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
                 )
             }
         }
+    }
+
+    // --- Commissioner Suite Hub, Awards Gala, Boardroom, Relocation, Rivalries, Save Slots & Feedback ---
+
+    fun openLeagueHub(show: Boolean) {
+        _uiState.update { it.copy(showLeagueHub = show) }
+    }
+
+    fun openAwardsGala(show: Boolean) {
+        val current = _uiState.value.activeLeague ?: run {
+            _uiState.update { it.copy(showAwardsGala = false, pendingOffseasonAfterGala = false) }
+            return
+        }
+        if (show) {
+            val gala = current.lastAwardsGala ?: com.example.engine.AwardsGalaEngine.generateGala(current)
+            _uiState.update {
+                it.copy(
+                    showLeagueHub = false,
+                    showAwardsGala = true,
+                    activeAwardsGala = gala,
+                    pendingOffseasonAfterGala = false
+                )
+            }
+        } else {
+            _uiState.update { it.copy(showAwardsGala = false, pendingOffseasonAfterGala = false) }
+        }
+    }
+
+    fun openBoardroom(show: Boolean) {
+        _uiState.update { it.copy(showLeagueHub = false, showBoardroom = show) }
+    }
+
+    fun lobbyBoardOwner(teamId: String, action: com.example.engine.BoardLobbyAction) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.BoardroomEngine.lobbyOwner(current, teamId, action)
+        if (next != current) commitLeague(next, "Owner summit complete (${action.label}).")
+    }
+
+    fun openRelocationDesk(show: Boolean) {
+        _uiState.update { it.copy(showLeagueHub = false, showRelocationDesk = show) }
+    }
+
+    fun generateRelocationBid() {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.RelocationEngine.generateBidIfNeeded(current, Random.Default, force = true)
+        val msg = if (next.pendingRelocationBids.size > current.pendingRelocationBids.size) {
+            "New stadium funding & relocation petition filed!"
+        } else {
+            "Maximum pending petitions already on the docket."
+        }
+        commitLeague(next, msg)
+    }
+
+    fun resolveRelocationSubsidy(bidId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(com.example.engine.RelocationEngine.approvePublicSubsidy(current, bidId), "Public stadium deal approved.")
+    }
+
+    fun resolveRelocationPrivate(bidId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(com.example.engine.RelocationEngine.forcePrivateFunding(current, bidId), "Private arena funding mandated.")
+    }
+
+    fun resolveRelocationApproveMove(bidId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(com.example.engine.RelocationEngine.approveRelocation(current, bidId), "Franchise relocation approved!")
+    }
+
+    fun resolveRelocationReject(bidId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(com.example.engine.RelocationEngine.rejectBid(current, bidId), "Relocation bid blocked by Board.")
+    }
+
+    fun openRivalries(show: Boolean) {
+        if (show) {
+            val current = _uiState.value.activeLeague
+            if (current != null && current.rivalries.isEmpty()) {
+                commitLeague(com.example.engine.RivalryEngine.ensureSeedRivalries(current))
+            }
+        }
+        _uiState.update { it.copy(showLeagueHub = false, showRivalries = show) }
+    }
+
+    fun openSaveSlots(show: Boolean) {
+        if (show) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val slots = persistence.listSaveSlots()
+                _uiState.update { it.copy(showLeagueHub = false, showSaveSlots = true, saveSlots = slots) }
+            }
+        } else {
+            _uiState.update { it.copy(showSaveSlots = false) }
+        }
+    }
+
+    fun saveCurrentToSlot(slotId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val stamped = current.copy(activeSaveSlotId = slotId)
+        viewModelScope.launch(Dispatchers.IO) {
+            val updatedSlots = persistence.saveLeagueToSlot(slotId, stamped)
+            _uiState.update {
+                it.copy(
+                    activeLeague = stamped,
+                    saveSlots = updatedSlots,
+                    statusMessage = "Saved to ${slotId.uppercase().replace("_", " ")}."
+                )
+            }
+        }
+    }
+
+    fun loadLeagueFromSlot(slotId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = persistence.loadLeagueFromSlot(slotId)
+            if (loaded != null) {
+                persistence.setActiveSlotId(slotId)
+                val slots = persistence.listSaveSlots()
+                _uiState.update {
+                    it.copy(
+                        activeLeague = loaded,
+                        saveSlots = slots,
+                        showSaveSlots = false,
+                        statusMessage = "Loaded ${loaded.leagueName} (${slotId.uppercase().replace("_", " ")})."
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteSaveSlot(slotId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val remaining = persistence.deleteSaveSlot(slotId)
+            _uiState.update {
+                it.copy(
+                    saveSlots = remaining,
+                    statusMessage = "Cleared ${slotId.uppercase().replace("_", " ")}."
+                )
+            }
+        }
+    }
+
+    fun startNewDynastyInSlot(slotId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            persistence.setActiveSlotId(slotId)
+            _uiState.update {
+                it.copy(
+                    activeLeague = null,
+                    showSaveSlots = false,
+                    showLeagueHub = false,
+                    statusMessage = "Starting new dynasty in ${slotId.uppercase().replace("_", " ")}."
+                )
+            }
+        }
+    }
+
+    fun setSoundEffectsEnabled(enabled: Boolean) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(current.copy(soundEffectsEnabled = enabled))
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(current.copy(hapticsEnabled = enabled))
+    }
+
+    fun unlockExpansionRegion(region: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.ContinentalExpansionEngine.unlockTerritory(current, region)
+        if (next != current) {
+            commitLeague(next, "Unlocked ${com.example.data.WorldMarkets.continentLabel(region)} markets!")
+        }
+    }
+
+    fun createOverseasConference(continentBloc: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.ContinentalExpansionEngine.createOverseasConference(current, continentBloc)
+        if (next != current) {
+            val label = com.example.data.WorldMarkets.continentLabel(continentBloc)
+            commitLeague(next, "$label Conference launched — World Championship Finals activated!")
+        }
+    }
+
+    // --- Venues & Relocation Hub ---
+
+    fun openVenuesHub(show: Boolean) {
+        _uiState.update { it.copy(showLeagueHub = false, showVenuesHub = show) }
+    }
+
+    fun refreshTeamVenue(teamId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.StadiumRelocationEngine.applyRoutineRefresh(current, teamId)
+        if (next != current) commitLeague(next, "Routine turf & concourse refresh complete (-$4M, +15% condition).")
+    }
+
+    fun upgradeTeamLuxurySuites(teamId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.StadiumRelocationEngine.applyLuxuryExpansion(current, teamId)
+        if (next != current) commitLeague(next, "Luxury Suites & LED Mega-Expansion complete (-$15M, +20% gate rev, +6 Big Mkt).")
+    }
+
+    fun negotiateTeamMayor(teamId: String, subsidyPct: Int): Pair<Boolean, String> {
+        val current = _uiState.value.activeLeague ?: return false to "No active league."
+        val res = com.example.engine.StadiumRelocationEngine.negotiateWithMayor(current, teamId, subsidyPct, Random.Default)
+        commitLeague(res.state, if (res.approved) "New $1.5B stadium deal approved!" else "City Council rejected funding — relocation bidding open!")
+        return res.approved to res.summary
+    }
+
+    fun approveVenueRelocation(teamId: String, option: MunicipalityBidOption) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(
+            com.example.engine.StadiumRelocationEngine.approveRelocation(current, teamId, option),
+            "Relocation approved to ${option.city} (+$${option.cashIncentiveMillions.toInt()}M incentive)!"
+        )
+    }
+
+    fun brokerTeamG4Loan(teamId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.StadiumRelocationEngine.brokerG4Loan(current, teamId)
+        if (next != current) commitLeague(next, "League G-4 Stadium Loan approved (-$18M) — team stays home!")
+    }
+
+    fun vetoTeamRelocation(teamId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        commitLeague(
+            com.example.engine.StadiumRelocationEngine.vetoRelocation(current, teamId),
+            "Relocation vetoed (+10 Fan Sentiment, -18 Owner Approval)."
+        )
     }
 }

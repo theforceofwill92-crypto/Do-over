@@ -64,6 +64,8 @@ data class OffseasonWizardState(
     val hofBallotCandidateIds: List<String> = emptyList(),
     val hofInductedIds: List<String> = emptyList(),
     val hofDeferredIds: List<String> = emptyList(),
+    val hofCommitteeDecisions: Map<String, String> = emptyMap(), // playerId -> "ENDORSED" | "UPHELD"
+    val jerseyCeremonies: List<JerseyCeremonyOffer> = emptyList(),
     val progressionApplied: Boolean = false,
     val progressionNotes: List<String> = emptyList(),
     val coachingChanges: List<String> = emptyList(),
@@ -71,6 +73,17 @@ data class OffseasonWizardState(
     val lotteryDone: Boolean = false,
     val draftedWonderkidSummary: String? = null,
     val completedSteps: List<Int> = emptyList()
+)
+
+data class JerseyCeremonyOffer(
+    val playerId: String,
+    val playerName: String,
+    val teamId: String,
+    val teamAbbr: String,
+    val number: Int,
+    val reason: String,
+    val yearToRetire: Int,
+    val completed: Boolean = false
 )
 
 data class CbaSummitState(
