@@ -30,6 +30,7 @@ import com.example.model.LeagueState
 import com.example.model.ScheduledGame
 import com.example.model.SportsConfig
 import com.example.model.TeamBranding
+import com.example.ui.components.PlayoffBracketTree
 import com.example.ui.components.TeamLogo
 import com.example.ui.theme.*
 
@@ -38,13 +39,21 @@ import com.example.ui.theme.*
 fun BracketAndTrophyModal(
     league: LeagueState,
     onOpenBoxScore: (ScheduledGame) -> Unit,
+    onWatchLive: (ScheduledGame) -> Unit = {},
+    onOpenHistory: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tab by remember { mutableStateOf("BRACKET") } // "BRACKET" | "RINGS" | "RECORDS"
     val sportMeta = SportsConfig.sports[league.sport] ?: SportsConfig.sports.getValue("football")
-    val playoffGames = remember(league.schedule) {
-        league.schedule.filter { it.isPlayoff }.sortedBy { it.week }
+    val playoffGames = remember(league.schedule, league.finalsSeries) {
+        val finalsSeriesGames = league.finalsSeries?.games.orEmpty()
+        if (finalsSeriesGames.isNotEmpty()) {
+            val withoutFinalSummary = league.schedule.filter { it.isPlayoff && it.id != "po_final" }
+            (withoutFinalSummary + finalsSeriesGames).sortedWith(compareBy({ it.week }, { it.seriesGameNumber }))
+        } else {
+            league.schedule.filter { it.isPlayoff }.sortedBy { it.week }
+        }
     }
 
     ModalBottomSheet(
@@ -77,8 +86,16 @@ fun BracketAndTrophyModal(
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close Bracket and Trophy Modal", tint = TextSecondary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onOpenHistory,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text("History", style = MaterialTheme.typography.labelMedium, color = BroadcastSky)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close Bracket and Trophy Modal", tint = TextSecondary)
+                    }
                 }
             }
 
@@ -111,7 +128,7 @@ fun BracketAndTrophyModal(
                         modifier = Modifier.fillMaxWidth().border(1.dp, BroadcastSky.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                     ) {
                         Text(
-                            text = "MODE: $modeLabel • ${league.alignment.playoffPreset.replace("_", " ").uppercase()}",
+                            text = "MODE: $modeLabel • ${com.example.engine.PostseasonEngine.playoffFormatSummary(league)}",
                             style = MaterialTheme.typography.labelMedium,
                             color = BroadcastSky,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -163,64 +180,12 @@ fun BracketAndTrophyModal(
                             )
                         }
                     } else {
-                        val grouped = playoffGames.groupBy { it.week }
-                        grouped.entries.forEach { (wk, games) ->
-                            val roundTitle = games.firstOrNull()?.playoffRoundLabel ?: "Playoff Week $wk"
-                            Text(roundTitle.uppercase(), style = MaterialTheme.typography.labelMedium, color = BroadcastAmber)
-                            games.forEach { game ->
-                                val away = league.teams.find { it.id == game.awayId }
-                                val home = league.teams.find { it.id == game.homeId }
-                                val box = game.boxScore
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 52.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(BroadcastBg)
-                                        .border(1.dp, if (game.played) BroadcastEmerald.copy(alpha = 0.5f) else BroadcastBorder, RoundedCornerShape(10.dp))
-                                        .clickable(enabled = game.played) { onOpenBoxScore(game) }
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                            if (away != null) {
-                                                TeamLogo(team = away, size = 26.dp)
-                                                Spacer(Modifier.width(6.dp))
-                                            }
-                                            Text("${away?.abbreviation ?: "AWY"} vs ${home?.abbreviation ?: "HOM"}", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                            if (home != null) {
-                                                Spacer(Modifier.width(6.dp))
-                                                TeamLogo(team = home, size = 26.dp)
-                                            }
-                                        }
-                                        Text(
-                                            text = if (box != null) "${box.awayScore}-${box.homeScore}" else "TBD",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                            color = if (box != null) BroadcastAmber else TextMuted
-                                        )
-                                    }
-                                    if (!game.seriesScoreLabel.isNullOrBlank() || box?.penaltySummary != null) {
-                                        Text(
-                                            text = listOfNotNull(game.seriesScoreLabel, box?.penaltySummary).joinToString(" • "),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = BroadcastSky
-                                        )
-                                    }
-                                    if (box != null) {
-                                        Text(
-                                            text = "Tap for Full Box Score • MVP: ${box.mvpName}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = BroadcastEmerald
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        PlayoffBracketTree(
+                            league = league,
+                            playoffGames = playoffGames,
+                            onOpenBoxScore = onOpenBoxScore,
+                            onWatchLive = onWatchLive
+                        )
                     }
                 }
                 "RINGS" -> {

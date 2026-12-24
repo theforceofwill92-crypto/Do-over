@@ -11,6 +11,7 @@ import com.example.engine.LeagueGenerator
 import com.example.engine.SimEngine
 import com.example.model.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,8 +21,8 @@ import kotlin.random.Random
 
 enum class CommishTab(val label: String) {
     DESK("Desk"),
-    STANDINGS("Standings"),
-    PLAYERS("Players"),
+    STANDINGS("League"),
+    PLAYERS("Talent"),
     MEDIA("Media"),
     STATS("Stats"),
     OFFICE("Office")
@@ -64,8 +65,16 @@ data class CommissionerUiState(
     val showVenuesHub: Boolean = false,
     val showRivalries: Boolean = false,
     val showSaveSlots: Boolean = false,
+    val showFreeAgencyDesk: Boolean = false,
+    val showPressConference: Boolean = false,
+    val liveBroadcastSession: com.example.engine.LiveBroadcastSession? = null,
+    val showCoachingCarousel: Boolean = false,
+    val showFranchiseHistory: Boolean = false,
+    val showRetentionVote: Boolean = false,
+    val expansionInitialMode: String = "GLOBAL",
     val saveSlots: List<SaveSlotMeta> = emptyList(),
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val persistenceError: String? = null
 )
 
 class CommissionerViewModel(application: Application) : AndroidViewModel(application) {
@@ -73,8 +82,23 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
     private val _uiState = MutableStateFlow(CommissionerUiState())
     val uiState: StateFlow<CommissionerUiState> = _uiState.asStateFlow()
 
+    // Single unbounded FIFO channel guaranteeing strict write/delete/read ordering on Dispatchers.IO
+    private val persistenceQueue = Channel<suspend () -> Unit>(capacity = Channel.UNLIMITED)
+
+    @Volatile
+    private var pendingNewDynastySlotId: String? = null
+
+    private fun enqueuePersistence(block: suspend () -> Unit) {
+        persistenceQueue.trySend(block)
+    }
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            for (task in persistenceQueue) {
+                task()
+            }
+        }
+        enqueuePersistence {
             val saved = persistence.loadActiveLeague()
             val archive = persistence.loadLegacyArchive()
             val slots = persistence.listSaveSlots()
@@ -90,21 +114,30 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun commitLeague(newState: LeagueState?, statusMsg: String? = null) {
+        val snapshot = newState
         _uiState.update {
             it.copy(
-                activeLeague = newState,
+                activeLeague = snapshot,
                 statusMessage = statusMsg
             )
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            persistence.saveActiveLeague(newState)
-            val slots = persistence.listSaveSlots()
-            _uiState.update { it.copy(saveSlots = slots) }
+        enqueuePersistence {
+            val result = persistence.saveActiveLeague(snapshot)
+            result.onSuccess { slots ->
+                _uiState.update { it.copy(saveSlots = slots, persistenceError = null) }
+            }.onFailure { err ->
+                val msg = "Save failed: ${err.message ?: "Unable to write save file."}"
+                _uiState.update { it.copy(statusMessage = msg, persistenceError = msg) }
+            }
         }
     }
 
     fun clearStatusMessage() {
         _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun clearPersistenceError() {
+        _uiState.update { it.copy(persistenceError = null) }
     }
 
     fun selectTab(tab: CommishTab) {
@@ -121,8 +154,10 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             "boxScore" -> {
                 val game = targetId?.let { id ->
                     current.schedule.find { it.id == id }
+                        ?: current.finalsSeries?.games?.find { it.id == id }
                         ?: current.notableArchiveGames.find { it.id == id }
-                } ?: current.schedule.lastOrNull { it.played && it.boxScore != null }
+                } ?: current.finalsSeries?.games?.lastOrNull { it.played && it.boxScore != null }
+                    ?: current.schedule.lastOrNull { it.played && it.boxScore != null }
                 if (game != null) {
                     openBoxScore(game)
                 } else {
@@ -159,7 +194,6 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         val mergedEntries = (bundle.legacyArchive + _uiState.value.legacyArchive)
             .distinctBy { it.id }
             .sortedByDescending { it.finalYear }
-        val savedEntries = persistence.replaceLegacyArchive(mergedEntries)
         val current = _uiState.value.activeLeague
         val updatedLeague = if (current != null && (
                 bundle.hallOfFame.isNotEmpty() ||
@@ -186,14 +220,23 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         }
         _uiState.update {
             it.copy(
-                legacyArchive = savedEntries,
+                legacyArchive = mergedEntries,
                 activeLeague = updatedLeague,
                 statusMessage = "Imported ${bundle.legacyArchive.size} plaque(s) & ${bundle.hallOfFame.size} HoF legend(s)."
             )
         }
-        if (updatedLeague != null && updatedLeague !== current) {
-            viewModelScope.launch(Dispatchers.IO) {
+        enqueuePersistence {
+            val savedEntries = persistence.replaceLegacyArchive(mergedEntries)
+            _uiState.update { it.copy(legacyArchive = savedEntries) }
+            if (updatedLeague != null && updatedLeague !== current) {
                 persistence.saveActiveLeague(updatedLeague)
+                    .onSuccess { slots ->
+                        _uiState.update { it.copy(saveSlots = slots, persistenceError = null) }
+                    }
+                    .onFailure { err ->
+                        val msg = "Save failed: ${err.message ?: "Unable to write imported archive."}"
+                        _uiState.update { it.copy(statusMessage = msg, persistenceError = msg) }
+                    }
             }
         }
     }
@@ -319,7 +362,13 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun openDualMarketModal(show: Boolean) {
-        _uiState.update { it.copy(showDualMarketModal = show) }
+        _uiState.update {
+            it.copy(
+                showDualMarketModal = false,
+                showMultiExpansionModal = show,
+                expansionInitialMode = if (show) "DUAL" else "GLOBAL"
+            )
+        }
     }
 
     fun openMergerModal(show: Boolean) {
@@ -327,7 +376,13 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun openMultiExpansionModal(show: Boolean) {
-        _uiState.update { it.copy(showMultiExpansionModal = show) }
+        _uiState.update {
+            it.copy(
+                showDualMarketModal = false,
+                showMultiExpansionModal = show,
+                expansionInitialMode = "GLOBAL"
+            )
+        }
     }
 
     fun openTradeWire(show: Boolean) {
@@ -885,8 +940,11 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
         salaryCap: Double? = null,
         revenueSharingRate: Int = 20,
         teamCount: Int? = null,
-        simPace: String = "balanced"
+        simPace: String = "balanced",
+        targetSlotId: String = pendingNewDynastySlotId ?: persistence.getActiveSlotId()
     ) {
+        val cleanSlot = targetSlotId.filter { it.isLetterOrDigit() || it == '_' }.ifBlank { "slot_1" }
+        pendingNewDynastySlotId = null
         val created = LeagueGenerator.createNewLeague(
             commissionerName = commissionerName,
             leagueName = leagueName,
@@ -899,7 +957,7 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             customRevenueSharing = revenueSharingRate,
             customTeamCount = teamCount,
             simPace = simPace
-        )
+        ).copy(activeSaveSlotId = cleanSlot)
         _uiState.update {
             it.copy(
                 activeLeague = created,
@@ -908,11 +966,19 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
                 selectedTeamDetail = null,
                 selectedPlayerDetail = null,
                 showLegacyArchive = false,
-                statusMessage = "Dynasty launched! Week 1 ready."
+                persistenceError = null,
+                statusMessage = "Dynasty launched in ${cleanSlot.uppercase().replace("_", " ")}! Week 1 ready."
             )
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            persistence.saveActiveLeague(created)
+        enqueuePersistence {
+            persistence.saveLeagueToSlot(cleanSlot, created)
+                .onSuccess { slots ->
+                    _uiState.update { it.copy(saveSlots = slots, persistenceError = null) }
+                }
+                .onFailure { err ->
+                    val msg = "Save failed: ${err.message ?: "Unable to write new dynasty."}"
+                    _uiState.update { it.copy(statusMessage = msg, persistenceError = msg) }
+                }
         }
     }
 
@@ -1320,7 +1386,10 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             players = current.players + newPlayers,
             newsTicker = news.take(40)
         )
-        val realigned = AlignmentEngine.autoRealign(expandedState)
+        val realigned = com.example.engine.MergerAndExpansionEngine.syncAfterTeamCountChange(
+            AlignmentEngine.autoRealign(expandedState),
+            rng
+        )
         val finalNewClub = realigned.teams.find { it.id == newTeamId } ?: newClub
         _uiState.update {
             it.copy(
@@ -1457,13 +1526,13 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun expandLeague(cityName: String) {
         val current = _uiState.value.activeLeague ?: return
-        val tpl = NamePools.expansionPool.find { it.city.equals(cityName, ignoreCase = true) }
+        val tpl = NamePools.findMarketTemplate(cityName)
         val rng = Random(System.currentTimeMillis())
         val sportMeta = SportsConfig.sports[current.sport] ?: SportsConfig.sports.getValue("football")
         val conf = current.alignment.conferences.firstOrNull() ?: "National"
         val div = current.alignment.divisions.firstOrNull { it.conferenceId == conf } ?: current.alignment.divisions.first()
         val abbr = tpl?.abbr ?: cityName.take(3).uppercase()
-        val newTeamId = "team_exp_${current.teams.size}"
+        val newTeamId = "team_exp_${current.teams.size}_${rng.nextInt(100, 999)}"
         val newTeam = Team(
             id = newTeamId,
             name = tpl?.nickname ?: "Titans",
@@ -1512,7 +1581,10 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             players = current.players + newPlayers,
             newsTicker = news.take(40)
         )
-        val realigned = AlignmentEngine.autoRealign(withExpansion)
+        val realigned = com.example.engine.MergerAndExpansionEngine.syncAfterTeamCountChange(
+            AlignmentEngine.autoRealign(withExpansion),
+            rng
+        )
         val expandedFinal = realigned.teams.find { it.id == newTeamId } ?: newTeam
         commitLeague(realigned, "${newTeam.city} ${newTeam.name} expanded! Customize their logo.")
         _uiState.update { it.copy(rebrandTargetTeam = expandedFinal, rebrandIsRelocation = false) }
@@ -1642,44 +1714,68 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun startNewDynastyReset() {
-        viewModelScope.launch(Dispatchers.IO) {
-            persistence.saveActiveLeague(null)
-            _uiState.update {
-                it.copy(
-                    activeLeague = null,
-                    selectedBoxScoreGame = null,
-                    selectedTeamDetail = null,
-                    selectedPlayerDetail = null,
-                    showRetirementModal = false,
-                    showDebugEventTester = false,
-                    showLegacyArchive = false
-                )
-            }
+        val activeSlot = _uiState.value.activeLeague?.activeSaveSlotId ?: persistence.getActiveSlotId()
+        enqueuePersistence {
+            persistence.deleteSaveSlot(activeSlot)
+                .onSuccess { remaining ->
+                    _uiState.update {
+                        it.copy(
+                            activeLeague = null,
+                            saveSlots = remaining,
+                            selectedBoxScoreGame = null,
+                            selectedTeamDetail = null,
+                            selectedPlayerDetail = null,
+                            showRetirementModal = false,
+                            showDebugEventTester = false,
+                            showLegacyArchive = false,
+                            persistenceError = null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = "Delete failed: ${err.message ?: "Unable to clear active dynasty."}"
+                    _uiState.update { it.copy(statusMessage = msg, persistenceError = msg) }
+                }
         }
     }
 
     fun archiveCurrentAndReset(isRetirement: Boolean, successorArchetype: String? = null) {
         val current = _uiState.value.activeLeague ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        val slotToClear = current.activeSaveSlotId
+        enqueuePersistence {
             val updatedArchive = com.example.data.DynastyRecords.archiveCommissionerCareer(
                 persistence = persistence,
                 league = current,
                 status = if (isRetirement) "Retired" else "Fired",
                 successorArchetype = successorArchetype
             )
-            persistence.saveActiveLeague(null)
-            _uiState.update {
-                it.copy(
-                    activeLeague = null,
-                    legacyArchive = updatedArchive,
-                    selectedBoxScoreGame = null,
-                    selectedTeamDetail = null,
-                    selectedPlayerDetail = null,
-                    showRetirementModal = false,
-                    showDebugEventTester = false,
-                    showLegacyArchive = true
-                )
-            }
+            persistence.deleteSaveSlot(slotToClear)
+                .onSuccess { remaining ->
+                    _uiState.update {
+                        it.copy(
+                            activeLeague = null,
+                            legacyArchive = updatedArchive,
+                            saveSlots = remaining,
+                            selectedBoxScoreGame = null,
+                            selectedTeamDetail = null,
+                            selectedPlayerDetail = null,
+                            showRetirementModal = false,
+                            showDebugEventTester = false,
+                            showLegacyArchive = true,
+                            persistenceError = null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = "Archive reset failed: ${err.message ?: "Unable to clear save slot."}"
+                    _uiState.update {
+                        it.copy(
+                            legacyArchive = updatedArchive,
+                            statusMessage = msg,
+                            persistenceError = msg
+                        )
+                    }
+                }
         }
     }
 
@@ -1720,7 +1816,7 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun openRelocationDesk(show: Boolean) {
-        _uiState.update { it.copy(showLeagueHub = false, showRelocationDesk = show) }
+        _uiState.update { it.copy(showLeagueHub = false, showRelocationDesk = false, showVenuesHub = show) }
     }
 
     fun generateRelocationBid() {
@@ -1766,7 +1862,7 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun openSaveSlots(show: Boolean) {
         if (show) {
-            viewModelScope.launch(Dispatchers.IO) {
+            enqueuePersistence {
                 val slots = persistence.listSaveSlots()
                 _uiState.update { it.copy(showLeagueHub = false, showSaveSlots = true, saveSlots = slots) }
             }
@@ -1777,58 +1873,112 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun saveCurrentToSlot(slotId: String) {
         val current = _uiState.value.activeLeague ?: return
-        val stamped = current.copy(activeSaveSlotId = slotId)
-        viewModelScope.launch(Dispatchers.IO) {
-            val updatedSlots = persistence.saveLeagueToSlot(slotId, stamped)
-            _uiState.update {
-                it.copy(
-                    activeLeague = stamped,
-                    saveSlots = updatedSlots,
-                    statusMessage = "Saved to ${slotId.uppercase().replace("_", " ")}."
-                )
-            }
+        val clean = slotId.filter { it.isLetterOrDigit() || it == '_' }.ifBlank { "slot_1" }
+        val stamped = current.copy(activeSaveSlotId = clean)
+        enqueuePersistence {
+            persistence.saveLeagueToSlot(clean, stamped)
+                .onSuccess { updatedSlots ->
+                    _uiState.update {
+                        it.copy(
+                            activeLeague = stamped,
+                            saveSlots = updatedSlots,
+                            persistenceError = null,
+                            statusMessage = "Saved to ${clean.uppercase().replace("_", " ")}."
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = "Save failed: ${err.message ?: "Unable to write slot."}"
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = msg,
+                            persistenceError = msg
+                        )
+                    }
+                }
         }
     }
 
     fun loadLeagueFromSlot(slotId: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val loaded = persistence.loadLeagueFromSlot(slotId)
+        val clean = slotId.filter { it.isLetterOrDigit() || it == '_' }.ifBlank { "slot_1" }
+        enqueuePersistence {
+            val loaded = persistence.loadLeagueFromSlot(clean)
             if (loaded != null) {
-                persistence.setActiveSlotId(slotId)
+                persistence.setActiveSlotId(clean)
+                    .onFailure { err ->
+                        val msg = "Failed to switch active slot pointer: ${err.message ?: "Storage error"}"
+                        _uiState.update { it.copy(statusMessage = msg, persistenceError = msg) }
+                    }
                 val slots = persistence.listSaveSlots()
+                pendingNewDynastySlotId = null
                 _uiState.update {
                     it.copy(
                         activeLeague = loaded,
                         saveSlots = slots,
                         showSaveSlots = false,
-                        statusMessage = "Loaded ${loaded.leagueName} (${slotId.uppercase().replace("_", " ")})."
+                        persistenceError = null,
+                        statusMessage = "Loaded ${loaded.leagueName} (${clean.uppercase().replace("_", " ")})."
                     )
                 }
+            } else {
+                val msg = "Could not load ${clean.uppercase().replace("_", " ")} — save file missing or unreadable."
+                _uiState.update { it.copy(statusMessage = msg, persistenceError = msg) }
             }
         }
     }
 
     fun deleteSaveSlot(slotId: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val remaining = persistence.deleteSaveSlot(slotId)
-            _uiState.update {
-                it.copy(
-                    saveSlots = remaining,
-                    statusMessage = "Cleared ${slotId.uppercase().replace("_", " ")}."
-                )
-            }
+        val clean = slotId.filter { it.isLetterOrDigit() || it == '_' }.ifBlank { "slot_1" }
+        val wasActiveInUi = _uiState.value.activeLeague?.activeSaveSlotId == clean
+        enqueuePersistence {
+            persistence.deleteSaveSlot(clean)
+                .onSuccess { remaining ->
+                    val clearedActive = wasActiveInUi || remaining.none { it.isActive }
+                    if (clearedActive) pendingNewDynastySlotId = null
+                    _uiState.update {
+                        it.copy(
+                            activeLeague = if (clearedActive) null else it.activeLeague,
+                            saveSlots = remaining,
+                            showSaveSlots = if (clearedActive) false else it.showSaveSlots,
+                            showLeagueHub = if (clearedActive) false else it.showLeagueHub,
+                            selectedBoxScoreGame = if (clearedActive) null else it.selectedBoxScoreGame,
+                            selectedTeamDetail = if (clearedActive) null else it.selectedTeamDetail,
+                            selectedPlayerDetail = if (clearedActive) null else it.selectedPlayerDetail,
+                            persistenceError = null,
+                            statusMessage = "Cleared ${clean.uppercase().replace("_", " ")}."
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = "Delete failed: ${err.message ?: "Unable to delete save slot."}"
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = msg,
+                            persistenceError = msg
+                        )
+                    }
+                }
         }
     }
 
     fun startNewDynastyInSlot(slotId: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            persistence.setActiveSlotId(slotId)
+        val clean = slotId.filter { it.isLetterOrDigit() || it == '_' }.ifBlank { "slot_1" }
+        pendingNewDynastySlotId = clean
+        enqueuePersistence {
+            persistence.setActiveSlotId(clean)
+                .onFailure { err ->
+                    val msg = "Failed to select slot: ${err.message ?: "Storage error"}"
+                    _uiState.update { it.copy(statusMessage = msg, persistenceError = msg) }
+                }
             _uiState.update {
                 it.copy(
                     activeLeague = null,
                     showSaveSlots = false,
                     showLeagueHub = false,
-                    statusMessage = "Starting new dynasty in ${slotId.uppercase().replace("_", " ")}."
+                    selectedBoxScoreGame = null,
+                    selectedTeamDetail = null,
+                    selectedPlayerDetail = null,
+                    statusMessage = "Starting new dynasty in ${clean.uppercase().replace("_", " ")}."
                 )
             }
         }
@@ -1907,4 +2057,163 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             "Relocation vetoed (+10 Fan Sentiment, -18 Owner Approval)."
         )
     }
+
+    // --- Free Agency & Cap Desk ---
+
+    fun openFreeAgencyDesk(show: Boolean) {
+        _uiState.update { it.copy(showFreeAgencyDesk = show) }
+    }
+
+    fun signFreeAgent(playerId: String, teamId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.FreeAgencyMarketEngine.signFreeAgent(current, playerId, teamId)
+        if (next != current) commitLeague(next, "Free agent signed!")
+    }
+
+    fun waivePlayer(playerId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.FreeAgencyMarketEngine.waivePlayer(current, playerId)
+        if (next != current) commitLeague(next, "Contract waived — cap space cleared!")
+    }
+
+    // --- Weekly Press Conference ---
+
+    fun openPressConference(show: Boolean) {
+        _uiState.update { it.copy(showPressConference = show) }
+    }
+
+    fun answerPressQuestion(question: PressQuestion, option: PressAnswerOption) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.PressConferenceEngine.applyAnswer(current, question, option)
+        commitLeague(next)
+    }
+
+    fun finishPressConference() {
+        val current = _uiState.value.activeLeague ?: return
+        val completed = com.example.engine.PressConferenceEngine.markCompleted(current)
+        _uiState.update { it.copy(showPressConference = false) }
+        commitLeague(completed, "Press conference wrapped — quotes filed to League Wire!")
+    }
+
+    // --- Deep Gameplay Loops: Broadcast, Economy, Coaching, History, Retention Vote ---
+
+    fun openLiveBroadcast(game: ScheduledGame) {
+        val current = _uiState.value.activeLeague ?: return
+        val session = com.example.engine.LiveGameBroadcastEngine.buildSession(current, game)
+        _uiState.update {
+            it.copy(
+                showBracketTrophy = false,
+                showLeagueHub = false,
+                liveBroadcastSession = session
+            )
+        }
+    }
+
+    fun dismissLiveBroadcast() {
+        _uiState.update { it.copy(liveBroadcastSession = null) }
+    }
+
+    fun finalizeLiveBroadcast(producerChoice: String?) {
+        val current = _uiState.value.activeLeague ?: return
+        val session = _uiState.value.liveBroadcastSession ?: return
+        val box = session.finalBoxScore
+        val rawGame = current.schedule.find { it.id == session.game.id }
+        val wasAlreadyPlayed = rawGame?.played == true || session.game.boxScore != null && current.finalsSeries?.games?.any { it.id == session.game.id && it.played } == true
+
+        val updatedSchedule = current.schedule.map { g ->
+            if (g.id == session.game.id && !g.played) session.game else g
+        }
+        val updatedFinalsSeries = current.finalsSeries?.let { fs ->
+            fs.copy(games = fs.games.map { g -> if (g.id == session.game.id && !g.played) session.game else g })
+        }
+        val updatedTeams = if (!wasAlreadyPlayed && rawGame != null && !rawGame.isPlayoff) {
+            current.teams.map { t ->
+                when (t.id) {
+                    session.game.homeId -> t.copy(
+                        wins = t.wins + if (box.homeScore > box.awayScore) 1 else 0,
+                        losses = t.losses + if (box.homeScore < box.awayScore) 1 else 0,
+                        ties = t.ties + if (box.homeScore == box.awayScore) 1 else 0,
+                        pointsFor = t.pointsFor + box.homeScore,
+                        pointsAgainst = t.pointsAgainst + box.awayScore
+                    )
+                    session.game.awayId -> t.copy(
+                        wins = t.wins + if (box.awayScore > box.homeScore) 1 else 0,
+                        losses = t.losses + if (box.awayScore < box.homeScore) 1 else 0,
+                        ties = t.ties + if (box.awayScore == box.homeScore) 1 else 0,
+                        pointsFor = t.pointsFor + box.awayScore,
+                        pointsAgainst = t.pointsAgainst + box.homeScore
+                    )
+                    else -> t
+                }
+            }
+        } else current.teams
+
+        val cashDelta = if (producerChoice == "AD_BREAK") 2.5 else 0.0
+        val fanDelta = when (producerChoice) {
+            "AD_BREAK" -> -1
+            "UNINTERRUPTED" -> 3
+            else -> 0
+        }
+        val hypeDelta = if (producerChoice == "UNINTERRUPTED") 3 else 0
+        val nextCash = ((current.leagueCash + cashDelta) * 10.0).toInt() / 10.0
+        val nextState = current.copy(
+            leagueCash = nextCash,
+            peakCash = maxOf(current.peakCash, nextCash),
+            fanSentiment = (current.fanSentiment + fanDelta).coerceIn(0, 100),
+            tvHype = (current.tvHype + hypeDelta).coerceIn(0, 100),
+            schedule = updatedSchedule,
+            finalsSeries = updatedFinalsSeries,
+            teams = updatedTeams
+        )
+        _uiState.update {
+            it.copy(
+                liveBroadcastSession = null,
+                selectedBoxScoreGame = session.game
+            )
+        }
+        val note = when (producerChoice) {
+            "AD_BREAK" -> "Broadcast complete (+$2.5M ad break revenue)."
+            "UNINTERRUPTED" -> "Broadcast complete (+3 Fan Sentiment, +3 TV Hype)."
+            else -> "Broadcast final recorded."
+        }
+        commitLeague(nextState, note)
+    }
+
+    fun distributeLuxuryTax() {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.EconomyCycleEngine.distributeLuxuryTax(current)
+        if (next != current) commitLeague(next, next.economyState.lastRedistributionSummary)
+    }
+
+    fun openCoachingCarousel(show: Boolean) {
+        val current = _uiState.value.activeLeague
+        if (show && current != null && current.coachMarket.size < 4) {
+            val refreshed = current.copy(coachMarket = com.example.engine.CoachingMarketEngine.ensureCandidates(current))
+            commitLeague(refreshed)
+        }
+        _uiState.update { it.copy(showCoachingCarousel = show) }
+    }
+
+    fun hireCoachFromMarket(teamId: String, candidate: CoachCandidate) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.CoachingMarketEngine.hireCoach(current, teamId, candidate)
+        if (next != current) commitLeague(next, "Hired ${candidate.name} (${candidate.scheme})!")
+    }
+
+    fun openFranchiseHistory(show: Boolean) {
+        _uiState.update { it.copy(showFranchiseHistory = show) }
+    }
+
+    fun openRetentionVote(show: Boolean) {
+        _uiState.update { it.copy(showRetentionVote = show) }
+    }
+
+    fun executeRetentionVote(pitchId: String): RetentionVoteResult {
+        val current = _uiState.value.activeLeague
+            ?: return RetentionVoteResult(0, 0, 1, false, "No active league.")
+        val (nextState, result) = com.example.engine.RetentionVoteEngine.executeVote(current, pitchId)
+        commitLeague(nextState, result.summary)
+        return result
+    }
 }
+

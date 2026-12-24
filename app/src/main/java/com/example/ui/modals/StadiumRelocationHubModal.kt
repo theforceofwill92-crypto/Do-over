@@ -44,6 +44,11 @@ fun StadiumRelocationHubModal(
     onApproveRelocation: (teamId: String, option: MunicipalityBidOption) -> Unit,
     onBrokerG4Loan: (String) -> Unit,
     onVetoRelocation: (String) -> Unit,
+    onGenerateRelocationBid: () -> Unit = {},
+    onApprovePendingSubsidy: (String) -> Unit = {},
+    onForcePendingPrivate: (String) -> Unit = {},
+    onApprovePendingMove: (String) -> Unit = {},
+    onRejectPendingBid: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val view = LocalView.current
@@ -104,9 +109,82 @@ fun StadiumRelocationHubModal(
 
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val pendingBids = league.pendingRelocationBids.filter { it.status == "PENDING" }
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (pendingBids.isNotEmpty()) "PENDING PETITIONS (${pendingBids.size})" else "VENUE & PETITION DOCKET",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (pendingBids.isNotEmpty()) BroadcastRed else TextSecondary
+                            )
+                            TextButton(
+                                onClick = onGenerateRelocationBid,
+                                enabled = pendingBids.size < 3,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("convene_arena_review_btn")
+                            ) {
+                                Text(
+                                    text = if (pendingBids.size >= 3) "Docket Full" else "+ Arena Review",
+                                    color = if (pendingBids.size >= 3) TextMuted else BroadcastSky
+                                )
+                            }
+                        }
+                    }
+                    if (pendingBids.isNotEmpty()) {
+                        items(pendingBids, key = { "pet_${it.id}" }) { bid ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(BroadcastSurface)
+                                    .border(1.dp, BroadcastAmber.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${bid.currentCity} ${bid.teamName} → ${bid.targetCity}", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                    Text("${bid.stadiumAge}y", style = MaterialTheme.typography.labelSmall, color = BroadcastAmber)
+                                }
+                                Text(bid.reason, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(
+                                        onClick = { onApprovePendingSubsidy(bid.id) },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("hub_bid_subsidy_${bid.id}"),
+                                        colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = BroadcastBg),
+                                        contentPadding = PaddingValues(horizontal = 4.dp)
+                                    ) { Text("Subsidy -\$4M", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    OutlinedButton(
+                                        onClick = { onForcePendingPrivate(bid.id) },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("hub_bid_private_${bid.id}"),
+                                        contentPadding = PaddingValues(horizontal = 4.dp)
+                                    ) { Text("Private", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    Button(
+                                        onClick = { onApprovePendingMove(bid.id) },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("hub_bid_move_${bid.id}"),
+                                        colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = BroadcastBg),
+                                        contentPadding = PaddingValues(horizontal = 4.dp)
+                                    ) { Text("Move", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                    OutlinedButton(
+                                        onClick = { onRejectPendingBid(bid.id) },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("hub_bid_veto_${bid.id}"),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastRed),
+                                        contentPadding = PaddingValues(horizontal = 4.dp)
+                                    ) { Text("Block", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                }
+                            }
+                        }
+                    }
+
                     if (selectedTeam != null && showNegotiationForId == selectedTeam.id) {
                         item {
                             MunicipalityNegotiationPanel(

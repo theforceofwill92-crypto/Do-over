@@ -107,7 +107,7 @@ fun TerritoryUnlockBar(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = if (league.teams.size < WorldMarkets.NORTH_AMERICA_MIN_TEAMS) {
-                        "Stage 2: Canada & Mexico (Need ${league.teams.size}/10 teams)"
+                        "Stage 2: Canada & Mexico (Need ${league.teams.size}/${WorldMarkets.NORTH_AMERICA_MIN_TEAMS} teams)"
                     } else {
                         "Unlock Canada & Mexico (-$15M • +8 Big Mkt)"
                     },

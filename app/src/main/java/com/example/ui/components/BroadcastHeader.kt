@@ -97,7 +97,7 @@ fun BroadcastHeader(
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = sportMeta?.displayName?.uppercase() ?: league.sport.uppercase(),
+                        text = "${sportMeta?.displayName?.uppercase() ?: league.sport.uppercase()} • ${league.teams.size} TEAMS",
                         style = MaterialTheme.typography.labelMedium,
                         color = BroadcastSky,
                         maxLines = 1,

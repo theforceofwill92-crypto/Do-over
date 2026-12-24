@@ -3,6 +3,7 @@ package com.example.ui.modals
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,9 +40,18 @@ fun MultiTeamExpansionModal(
         indemnityCities: Set<String>,
         overrideExclusivity: Boolean
     ) -> Unit,
+    onLaunchDualMarket: (
+        targetCity: String,
+        nickname: String,
+        indemnifyIncumbent: Boolean,
+        sharedStadium: Boolean,
+        splitMetroTvPool: Boolean
+    ) -> Unit = { _, _, _, _, _ -> },
+    initialMode: String = "GLOBAL",
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var modalMode by remember(initialMode) { mutableStateOf(initialMode) } // "GLOBAL" | "DUAL"
     val unlockedRegions = league.alignment.unlockedRegions.ifEmpty { listOf("USA") }
     val openMarkets = remember(unlockedRegions) {
         WorldMarkets.unlockedMarkets(unlockedRegions)
@@ -122,19 +132,41 @@ fun MultiTeamExpansionModal(
                 }
             }
 
-            // Step indicator pills
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(1 to "1. Cities", 2 to "2. Brand", 3 to "3. Snake Draft").forEach { (idx, label) ->
-                    FilterChip(
-                        selected = step == idx,
-                        onClick = { if (idx == 1 || selectedCities.size >= 2) step = idx },
-                        label = { Text(label) },
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    )
-                }
+            // Unified mode switcher (Global Multi-Team Draft vs Dual-Market Co-Tenant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = modalMode == "GLOBAL",
+                    onClick = { modalMode = "GLOBAL" },
+                    label = { Text("Global Draft") },
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("expansion_tab_global")
+                )
+                FilterChip(
+                    selected = modalMode == "DUAL",
+                    onClick = { modalMode = "DUAL" },
+                    label = { Text("Dual-Market") },
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("expansion_tab_dual")
+                )
             }
 
-            when (step) {
+            if (modalMode == "DUAL") {
+                DualMarketInlineSection(
+                    league = league,
+                    onLaunchDualMarket = onLaunchDualMarket
+                )
+            } else {
+                // Step indicator pills
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1 to "1. Cities", 2 to "2. Brand", 3 to "3. Snake Draft").forEach { (idx, label) ->
+                        FilterChip(
+                            selected = step == idx,
+                            onClick = { if (idx == 1 || selectedCities.size >= 2) step = idx },
+                            label = { Text(label) },
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        )
+                    }
+                }
+
+                when (step) {
                 1 -> {
                     TerritoryUnlockBar(
                         league = league,
@@ -402,6 +434,7 @@ fun MultiTeamExpansionModal(
                             Text("Launch Draft (+$${netFee.toInt()}M)")
                         }
                     }
+                }
                 }
             }
             Spacer(Modifier.height(16.dp))

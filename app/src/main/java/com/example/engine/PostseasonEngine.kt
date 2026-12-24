@@ -13,7 +13,16 @@ data class FinalsSeriesOutcome(
     val gateCashEarned: Double,
     val hitGame7Jackpot: Boolean,
     val updatedTeams: Map<String, Team>,
-    val updatedPlayers: List<Player>
+    val updatedPlayers: List<Player>,
+    val series: FinalsSeriesState = FinalsSeriesState(
+        year = 0,
+        label = "Finals",
+        championId = championId,
+        runnerUpId = runnerUpId,
+        summary = finalScoreSummary,
+        isBestOf7 = playedGames.size > 1,
+        games = playedGames
+    )
 )
 
 object PostseasonEngine {
@@ -25,8 +34,40 @@ object PostseasonEngine {
         return hasNa && hasOverseas && state.alignment.conferences.size >= 2
     }
 
+    fun effectivePlayoffPreset(state: LeagueState, teamCount: Int = state.teams.size): String {
+        return when (state.alignment.playoffPreset) {
+            "pennant_only", "division_winners" -> "pennant_only"
+            "expanded_14" -> when {
+                teamCount >= 14 -> "expanded_14"
+                teamCount >= 8 -> "wildcard"
+                else -> "pennant_only"
+            }
+            else -> if (teamCount >= 8) "wildcard" else "pennant_only"
+        }
+    }
+
+    fun effectivePlayoffFieldSize(state: LeagueState, teamCount: Int = state.teams.size): Int {
+        return when (effectivePlayoffPreset(state, teamCount)) {
+            "expanded_14" -> 14
+            "wildcard" -> 8
+            else -> minOf(4, teamCount)
+        }
+    }
+
+    fun playoffFormatSummary(state: LeagueState): String {
+        val requested = state.alignment.playoffPreset
+        val effective = effectivePlayoffPreset(state)
+        val fieldSize = effectivePlayoffFieldSize(state)
+        return if (requested != effective) {
+            val reqLabel = if (requested == "expanded_14") "14-team" else "8-team"
+            "$fieldSize-Team Bracket (auto-sized from $reqLabel for ${state.teams.size} clubs)"
+        } else {
+            "$fieldSize-Team Bracket (${state.teams.size} clubs)"
+        }
+    }
+
     fun playoffRoundCount(state: LeagueState): Int {
-        val base = when (state.alignment.playoffPreset) {
+        val base = when (effectivePlayoffPreset(state)) {
             "pennant_only", "division_winners" -> 2
             "expanded_14" -> 4
             else -> 3 // wildcard
@@ -69,7 +110,7 @@ object PostseasonEngine {
         val totalRounds = playoffRoundCount(state)
         val roundIndex = roundWeek - regWeeks
         val worldActive = isWorldBracketActive(state)
-        val preset = state.alignment.playoffPreset
+        val preset = effectivePlayoffPreset(state, teams.size)
 
         // Final Round
         if (roundIndex >= totalRounds) {
@@ -103,11 +144,13 @@ object PostseasonEngine {
             if (roundIndex == 2 && totalRounds >= 3) {
                 val prevNa = winnersFromRound(existingGames, roundWeek - 1, prefix = "po_na_")
                 val prevOv = winnersFromRound(existingGames, roundWeek - 1, prefix = "po_ov_")
+                val naHadGames = existingGames.any { it.week == roundWeek - 1 && it.isPlayoff && it.id.startsWith("po_na_") }
+                val ovHadGames = existingGames.any { it.week == roundWeek - 1 && it.isPlayoff && it.id.startsWith("po_ov_") }
                 val games = mutableListOf<ScheduledGame>()
-                val na1 = prevNa.getOrNull(0) ?: naTeams.getOrNull(0)?.id
-                val na2 = prevNa.getOrNull(1) ?: naTeams.getOrNull(1)?.id
-                val ov1 = prevOv.getOrNull(0) ?: ovTeams.getOrNull(0)?.id
-                val ov2 = prevOv.getOrNull(1) ?: ovTeams.getOrNull(1)?.id
+                val na1 = prevNa.getOrNull(0) ?: if (!naHadGames) naTeams.getOrNull(0)?.id else null
+                val na2 = prevNa.getOrNull(1) ?: if (!naHadGames) naTeams.getOrNull(1)?.id else null
+                val ov1 = prevOv.getOrNull(0) ?: if (!ovHadGames) ovTeams.getOrNull(0)?.id else null
+                val ov2 = prevOv.getOrNull(1) ?: if (!ovHadGames) ovTeams.getOrNull(1)?.id else null
 
                 if (state.alignment.worldChampionshipFormat == "finalFour" && na1 != null && na2 != null && ov1 != null && ov2 != null) {
                     games += ScheduledGame("po_ff_1", roundWeek, na1, ov2, "primeTime", 95, isPlayoff = true, playoffRoundLabel = "World Final Four Semi 1", isOverseasShowcase = true)
@@ -151,6 +194,10 @@ object PostseasonEngine {
                 listOf(
                     ScheduledGame("po_dw_1", roundWeek, champs[0].id, champs[3].id, "primeTime", 92, isPlayoff = true, playoffRoundLabel = "Division Winners Semi 1"),
                     ScheduledGame("po_dw_2", roundWeek, champs[1].id, champs[2].id, "primeTime", 92, isPlayoff = true, playoffRoundLabel = "Division Winners Semi 2")
+                )
+            } else if (champs.size >= 2) {
+                listOf(
+                    ScheduledGame("po_dw_1", roundWeek, champs[0].id, champs[1].id, "primeTime", 94, isPlayoff = true, playoffRoundLabel = "Play-In Semifinal")
                 )
             } else emptyList()
         }
@@ -320,7 +367,16 @@ object PostseasonEngine {
                 gateCashEarned = 6.0,
                 hitGame7Jackpot = false,
                 updatedTeams = teamsMap,
-                updatedPlayers = playersList
+                updatedPlayers = playersList,
+                series = FinalsSeriesState(
+                    year = state.year,
+                    label = finalsTemplate.playoffRoundLabel ?: "Finals",
+                    championId = winnerId,
+                    runnerUpId = loserId,
+                    summary = summary,
+                    isBestOf7 = false,
+                    games = listOf(played)
+                )
             )
         }
 
@@ -386,7 +442,16 @@ object PostseasonEngine {
             gateCashEarned = gateCash + if (hitGame7) 14.0 else 0.0,
             hitGame7Jackpot = hitGame7,
             updatedTeams = teamsMap,
-            updatedPlayers = playersList
+            updatedPlayers = playersList,
+            series = FinalsSeriesState(
+                year = state.year,
+                label = finalsTemplate.playoffRoundLabel ?: "Finals Best-of-7",
+                championId = champId,
+                runnerUpId = runnerId,
+                summary = "$winGames-$loseGames Series",
+                isBestOf7 = true,
+                games = seriesGames
+            )
         )
     }
 

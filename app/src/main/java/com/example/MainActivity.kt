@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
@@ -82,7 +84,37 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
             SetupWizardScreen(
                 legacyCount = uiState.legacyArchive.size,
                 onOpenLegacyArchive = { viewModel.setShowLegacyArchive(true) },
-                onLaunchDynasty = viewModel::startNewDynasty
+                onLaunchDynasty = { commishName, leagueName, sport, makeup, eraId, archetype, startCash, salaryCap, revShare, teamCount, simPace ->
+                    viewModel.startNewDynasty(
+                        commissionerName = commishName,
+                        leagueName = leagueName,
+                        sport = sport,
+                        playerMakeup = makeup,
+                        eraId = eraId,
+                        archetype = archetype,
+                        startCash = startCash,
+                        salaryCap = salaryCap,
+                        revenueSharingRate = revShare,
+                        teamCount = teamCount,
+                        simPace = simPace
+                    )
+                }
+            )
+            uiState.persistenceError?.let { errorMsg ->
+                PersistenceErrorBanner(
+                    message = errorMsg,
+                    onDismiss = viewModel::clearPersistenceError,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
             )
             if (uiState.showLegacyArchive) {
                 LegacyArchiveModal(
@@ -104,97 +136,147 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = BroadcastBg,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            BroadcastHeader(
-                league = league,
-                onOpenArchive = { viewModel.setShowLegacyArchive(true) },
-                onOpenHub = { viewModel.openLeagueHub(true) },
-                onOpenDevDrawer = { viewModel.openDebugEventTester(true) }
-            )
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = BroadcastSurface,
-                contentColor = TextPrimary,
-                windowInsets = WindowInsets.navigationBars
-            ) {
-                CommishTab.entries.forEach { tab ->
-                    val selected = uiState.selectedTab == tab
-                    val icon = when (tab) {
-                        CommishTab.DESK -> if (selected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
-                        CommishTab.STANDINGS -> if (selected) Icons.Filled.FormatListNumbered else Icons.Outlined.FormatListNumbered
-                        CommishTab.PLAYERS -> if (selected) Icons.Filled.Groups else Icons.Outlined.Groups
-                        CommishTab.MEDIA -> if (selected) Icons.Filled.LiveTv else Icons.Outlined.LiveTv
-                        CommishTab.STATS -> if (selected) Icons.Filled.Assessment else Icons.Outlined.Assessment
-                        CommishTab.OFFICE -> if (selected) Icons.Filled.AccountBalance else Icons.Outlined.AccountBalance
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideLayout = maxWidth >= 720.dp
+
+        @Composable
+        fun tabIconFor(tab: CommishTab, selected: Boolean) = when (tab) {
+            CommishTab.DESK -> if (selected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
+            CommishTab.STANDINGS -> if (selected) Icons.Filled.FormatListNumbered else Icons.Outlined.FormatListNumbered
+            CommishTab.PLAYERS -> if (selected) Icons.Filled.Groups else Icons.Outlined.Groups
+            CommishTab.MEDIA -> if (selected) Icons.Filled.LiveTv else Icons.Outlined.LiveTv
+            CommishTab.STATS -> if (selected) Icons.Filled.Assessment else Icons.Outlined.Assessment
+            CommishTab.OFFICE -> if (selected) Icons.Filled.AccountBalance else Icons.Outlined.AccountBalance
+        }
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = BroadcastBg,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                BroadcastHeader(
+                    league = league,
+                    onOpenArchive = { viewModel.setShowLegacyArchive(true) },
+                    onOpenHub = { viewModel.openLeagueHub(true) },
+                    onOpenDevDrawer = { viewModel.openDebugEventTester(true) }
+                )
+            },
+            bottomBar = {
+                if (!isWideLayout) {
+                    NavigationBar(
+                        containerColor = BroadcastSurface,
+                        contentColor = TextPrimary,
+                        windowInsets = WindowInsets.navigationBars
+                    ) {
+                        CommishTab.entries.forEach { tab ->
+                            val selected = uiState.selectedTab == tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(tab) },
+                                icon = { Icon(tabIconFor(tab, selected), contentDescription = tab.label) },
+                                label = { Text(tab.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = BroadcastBg,
+                                    selectedTextColor = BroadcastAmber,
+                                    indicatorColor = BroadcastAmber,
+                                    unselectedIconColor = TextSecondary,
+                                    unselectedTextColor = TextSecondary
+                                )
+                            )
+                        }
                     }
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { viewModel.selectTab(tab) },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = BroadcastBg,
-                            selectedTextColor = BroadcastAmber,
-                            indicatorColor = BroadcastAmber,
-                            unselectedIconColor = TextSecondary,
-                            unselectedTextColor = TextSecondary
-                        )
-                    )
                 }
             }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            when (uiState.selectedTab) {
-                CommishTab.DESK -> DeskScreen(
-                    league = league,
-                    onSimWeek = viewModel::simOneWeek,
-                    onSimFourWeeks = { viewModel.simWeeks(4) },
-                    onSimToEvent = viewModel::simUntilNextEvent,
-                    onOpenBoxScore = viewModel::openBoxScore,
-                    onOpenTeamDetail = viewModel::openTeamDetail,
-                    onOpenScheduleCustomizer = { viewModel.openScheduleCustomizer(true) },
-                    onOpenPrDrawer = { viewModel.openPrDrawer(true) },
-                    onOpenTradeWire = { viewModel.openTradeWire(true) },
-                    onOpenBracketTrophy = { viewModel.openBracketTrophy(true) },
-                    onOpenMergerModal = { viewModel.openMergerModal(true) },
-                    onStartOffseasonWizard = viewModel::startOffseasonWizard,
-                    onOpenDebugTester = { viewModel.openDebugEventTester(true) },
-                    onOpenCbaSummit = { viewModel.openCbaSummit(true) },
-                    onGoToOffice = { viewModel.selectTab(CommishTab.OFFICE) },
-                    onAnnounceRetirement = { viewModel.openRetirementModal(true) },
-                    onOpenDisciplineDesk = { viewModel.openDisciplineDesk(true) },
-                    onOpenPlayerDetail = viewModel::openPlayerDetail,
-                    onOpenDeadlineDay = { viewModel.openTradeDeadlineDay(true) },
-                    onTickerNavigate = viewModel::navigateFromTicker,
-                    onRespondCrisis = viewModel::focusActiveCrisis,
-                    onOpenRelocation = { viewModel.openRelocationDesk(true) },
-                    onOpenHub = { viewModel.openLeagueHub(true) }
-                )
-                CommishTab.STANDINGS -> StandingsScreen(
-                    league = league,
-                    onOpenTeamDetail = viewModel::openTeamDetail,
-                    onOpenBoxScore = viewModel::openBoxScore,
-                    onOpenScheduleCustomizer = { viewModel.openScheduleCustomizer(true) },
-                    onToggleSingleTable = viewModel::toggleSingleTableStandings,
-                    onOpenPlayerDetail = viewModel::openPlayerDetail,
-                    onQuickEditTeam = viewModel::openQuickEditTeam
-                )
-                CommishTab.PLAYERS -> PlayersScreen(
-                    league = league,
-                    onOpenPlayerDetail = viewModel::openPlayerDetail
-                )
-                CommishTab.MEDIA -> BroadcastSponsorHubScreen(
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isWideLayout) {
+                    NavigationRail(
+                        containerColor = BroadcastSurface,
+                        contentColor = TextPrimary,
+                        windowInsets = WindowInsets.navigationBars,
+                        modifier = Modifier.testTag("tablet_navigation_rail")
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        CommishTab.entries.forEach { tab ->
+                            val selected = uiState.selectedTab == tab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(tab) },
+                                icon = { Icon(tabIconFor(tab, selected), contentDescription = tab.label) },
+                                label = { Text(tab.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("rail_${tab.name.lowercase()}"),
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = BroadcastBg,
+                                    selectedTextColor = BroadcastAmber,
+                                    indicatorColor = BroadcastAmber,
+                                    unselectedIconColor = TextSecondary,
+                                    unselectedTextColor = TextSecondary
+                                )
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (isWideLayout) Modifier.widthIn(max = 960.dp) else Modifier)
+                    ) {
+                        when (uiState.selectedTab) {
+                            CommishTab.DESK -> DeskScreen(
+                                league = league,
+                                onSimWeek = viewModel::simOneWeek,
+                                onSimFourWeeks = { viewModel.simWeeks(4) },
+                                onSimToEvent = viewModel::simUntilNextEvent,
+                                onOpenBoxScore = viewModel::openBoxScore,
+                                onOpenTeamDetail = viewModel::openTeamDetail,
+                                onOpenScheduleCustomizer = { viewModel.openScheduleCustomizer(true) },
+                                onOpenPrDrawer = { viewModel.openPrDrawer(true) },
+                                onOpenTradeWire = { viewModel.openTradeWire(true) },
+                                onOpenBracketTrophy = { viewModel.openBracketTrophy(true) },
+                                onOpenMergerModal = { viewModel.openMergerModal(true) },
+                                onStartOffseasonWizard = viewModel::startOffseasonWizard,
+                                onOpenDebugTester = { viewModel.openDebugEventTester(true) },
+                                onOpenCbaSummit = { viewModel.openCbaSummit(true) },
+                                onGoToOffice = { viewModel.selectTab(CommishTab.OFFICE) },
+                                onAnnounceRetirement = { viewModel.openRetirementModal(true) },
+                                onOpenDisciplineDesk = { viewModel.openDisciplineDesk(true) },
+                                onOpenPlayerDetail = viewModel::openPlayerDetail,
+                                onOpenDeadlineDay = { viewModel.openTradeDeadlineDay(true) },
+                                onTickerNavigate = viewModel::navigateFromTicker,
+                                onRespondCrisis = viewModel::focusActiveCrisis,
+                                onOpenRelocation = { viewModel.openVenuesHub(true) },
+                                onOpenHub = { viewModel.openLeagueHub(true) },
+                                onOpenFreeAgency = { viewModel.openFreeAgencyDesk(true) },
+                                onOpenPressConference = { viewModel.openPressConference(true) },
+                                onWatchLive = viewModel::openLiveBroadcast,
+                                onOpenRetentionVote = { viewModel.openRetentionVote(true) }
+                            )
+                            CommishTab.STANDINGS -> StandingsScreen(
+                                league = league,
+                                onOpenTeamDetail = viewModel::openTeamDetail,
+                                onOpenBoxScore = viewModel::openBoxScore,
+                                onOpenScheduleCustomizer = { viewModel.openScheduleCustomizer(true) },
+                                onToggleSingleTable = viewModel::toggleSingleTableStandings,
+                                onOpenPlayerDetail = viewModel::openPlayerDetail,
+                                onQuickEditTeam = viewModel::openQuickEditTeam
+                            )
+                            CommishTab.PLAYERS -> PlayersScreen(
+                                league = league,
+                                onOpenPlayerDetail = viewModel::openPlayerDetail,
+                                onOpenFreeAgency = { viewModel.openFreeAgencyDesk(true) }
+                            )
+                            CommishTab.MEDIA -> BroadcastSponsorHubScreen(
                     league = league,
                     onSignNegotiatedBroadcast = viewModel::signNegotiatedBroadcast,
                     onCounterPitchSponsor = viewModel::counterPitchSponsor,
@@ -234,9 +316,22 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     onReprimandCrew = viewModel::reprimandRefCrew,
                     onGoToMediaHub = { viewModel.selectTab(CommishTab.MEDIA) },
                     onSetSimPace = viewModel::setSimPace,
-                    onOpenVenuesHub = { viewModel.openVenuesHub(true) }
+                    onOpenVenuesHub = { viewModel.openVenuesHub(true) },
+                    onDistributeLuxuryTax = viewModel::distributeLuxuryTax
                 )
             }
+            uiState.persistenceError?.let { errorMsg ->
+                PersistenceErrorBanner(
+                    message = errorMsg,
+                    onDismiss = viewModel::clearPersistenceError,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+        }
+        }
         }
     }
 
@@ -370,6 +465,11 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     viewModel.openBracketTrophy(false)
                     viewModel.openBoxScore(game)
                 },
+                onWatchLive = viewModel::openLiveBroadcast,
+                onOpenHistory = {
+                    viewModel.openBracketTrophy(false)
+                    viewModel.openFranchiseHistory(true)
+                },
                 onDismiss = { viewModel.openBracketTrophy(false) }
             )
         }
@@ -378,13 +478,6 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 league = league,
                 onExecutePrAction = viewModel::executePrAction,
                 onDismiss = { viewModel.openPrDrawer(false) }
-            )
-        }
-        uiState.showDualMarketModal -> {
-            DualMarketExpansionModal(
-                league = league,
-                onLaunchDualMarket = viewModel::launchDualMarketFranchise,
-                onDismiss = { viewModel.openDualMarketModal(false) }
             )
         }
         uiState.showMergerModal -> {
@@ -399,6 +492,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 league = league,
                 onUnlockRegion = viewModel::unlockExpansionRegion,
                 onLaunchMultiExpansion = viewModel::runMultiTeamExpansionDraft,
+                onLaunchDualMarket = viewModel::launchDualMarketFranchise,
+                initialMode = uiState.expansionInitialMode,
                 onDismiss = { viewModel.openMultiExpansionModal(false) }
             )
         }
@@ -507,7 +602,47 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onOpenRelocation = { viewModel.openVenuesHub(true) },
                 onOpenRivalries = { viewModel.openRivalries(true) },
                 onOpenSaveSlots = { viewModel.openSaveSlots(true) },
+                onOpenCoachingCarousel = {
+                    viewModel.openLeagueHub(false)
+                    viewModel.openCoachingCarousel(true)
+                },
+                onOpenFranchiseHistory = {
+                    viewModel.openLeagueHub(false)
+                    viewModel.openFranchiseHistory(true)
+                },
+                onOpenRetentionVote = {
+                    viewModel.openLeagueHub(false)
+                    viewModel.openRetentionVote(true)
+                },
                 onDismiss = { viewModel.openLeagueHub(false) }
+            )
+        }
+        uiState.liveBroadcastSession != null -> {
+            LiveGameBroadcastModal(
+                league = league,
+                session = uiState.liveBroadcastSession!!,
+                onFinalize = viewModel::finalizeLiveBroadcast,
+                onDismiss = viewModel::dismissLiveBroadcast
+            )
+        }
+        uiState.showCoachingCarousel -> {
+            CoachingCarouselModal(
+                league = league,
+                onHireCoach = viewModel::hireCoachFromMarket,
+                onDismiss = { viewModel.openCoachingCarousel(false) }
+            )
+        }
+        uiState.showFranchiseHistory -> {
+            FranchiseHistoryModal(
+                league = league,
+                onDismiss = { viewModel.openFranchiseHistory(false) }
+            )
+        }
+        uiState.showRetentionVote -> {
+            RetentionVoteModal(
+                league = league,
+                onExecuteVote = viewModel::executeRetentionVote,
+                onDismiss = { viewModel.openRetentionVote(false) }
             )
         }
         uiState.showVenuesHub -> {
@@ -519,7 +654,28 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                 onApproveRelocation = viewModel::approveVenueRelocation,
                 onBrokerG4Loan = viewModel::brokerTeamG4Loan,
                 onVetoRelocation = viewModel::vetoTeamRelocation,
+                onGenerateRelocationBid = viewModel::generateRelocationBid,
+                onApprovePendingSubsidy = viewModel::resolveRelocationSubsidy,
+                onForcePendingPrivate = viewModel::resolveRelocationPrivate,
+                onApprovePendingMove = viewModel::resolveRelocationApproveMove,
+                onRejectPendingBid = viewModel::resolveRelocationReject,
                 onDismiss = { viewModel.openVenuesHub(false) }
+            )
+        }
+        uiState.showFreeAgencyDesk -> {
+            FreeAgencyDeskModal(
+                league = league,
+                onSignFreeAgent = viewModel::signFreeAgent,
+                onWaivePlayer = viewModel::waivePlayer,
+                onDismiss = { viewModel.openFreeAgencyDesk(false) }
+            )
+        }
+        uiState.showPressConference -> {
+            PressConferenceModal(
+                league = league,
+                onAnswerQuestion = viewModel::answerPressQuestion,
+                onFinishPresser = viewModel::finishPressConference,
+                onDismiss = { viewModel.openPressConference(false) }
             )
         }
         uiState.showAwardsGala && uiState.activeAwardsGala != null -> {
@@ -547,17 +703,6 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     viewModel.openTeamDetail(team)
                 },
                 onDismiss = { viewModel.openBoardroom(false) }
-            )
-        }
-        uiState.showRelocationDesk -> {
-            RelocationAndArenaModal(
-                league = league,
-                onGenerateBid = viewModel::generateRelocationBid,
-                onApproveSubsidy = viewModel::resolveRelocationSubsidy,
-                onForcePrivate = viewModel::resolveRelocationPrivate,
-                onApproveRelocation = viewModel::resolveRelocationApproveMove,
-                onRejectBid = viewModel::resolveRelocationReject,
-                onDismiss = { viewModel.openRelocationDesk(false) }
             )
         }
         uiState.showRivalries -> {
@@ -627,3 +772,52 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
         }
     }
 }
+
+@Composable
+private fun PersistenceErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = BroadcastRed,
+        contentColor = TextPrimary,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        tonalElevation = 4.dp,
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("persistence_error_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.ErrorOutline,
+                contentDescription = "Save Error",
+                tint = TextPrimary
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("dismiss_persistence_error")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Dismiss save error",
+                    tint = TextPrimary
+                )
+            }
+        }
+    }
+}
+

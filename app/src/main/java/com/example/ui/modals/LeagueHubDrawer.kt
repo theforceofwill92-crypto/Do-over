@@ -8,10 +8,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HistoryEdu
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stadium
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -40,6 +44,9 @@ fun LeagueHubDrawer(
     onOpenRelocation: () -> Unit,
     onOpenRivalries: () -> Unit,
     onOpenSaveSlots: () -> Unit,
+    onOpenCoachingCarousel: () -> Unit = {},
+    onOpenFranchiseHistory: () -> Unit = {},
+    onOpenRetentionVote: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val view = LocalView.current
@@ -53,6 +60,7 @@ fun LeagueHubDrawer(
                 .clip(RoundedCornerShape(16.dp))
                 .background(BroadcastSurface)
                 .border(1.dp, BroadcastBorder, RoundedCornerShape(16.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -70,7 +78,7 @@ fun LeagueHubDrawer(
                 }
             }
 
-            HubRow("Annual Awards Gala", "MVP, DPOY, ROY, All-League & History", Icons.Filled.EmojiEvents, BroadcastAmber, "hub_awards_button") {
+            HubRow("Annual Awards Gala", "MVP, ROY, DPOY, COY & Finalists", Icons.Filled.EmojiEvents, BroadcastAmber, "hub_awards_button") {
                 BroadcastFeedback.trigger(view, BroadcastCue.CLICK, league.soundEffectsEnabled, league.hapticsEnabled)
                 onOpenAwardsGala()
             }
@@ -97,6 +105,37 @@ fun LeagueHubDrawer(
             ) {
                 BroadcastFeedback.trigger(view, BroadcastCue.CLICK, league.soundEffectsEnabled, league.hapticsEnabled)
                 onOpenRivalries()
+            }
+            HubRow(
+                title = "Coaching Carousel",
+                subtitle = "Hot-seat tracker, scheme fits & hiring market",
+                icon = Icons.Filled.Groups,
+                accent = BroadcastSky,
+                tag = "hub_coaching_button"
+            ) {
+                BroadcastFeedback.trigger(view, BroadcastCue.CLICK, league.soundEffectsEnabled, league.hapticsEnabled)
+                onOpenCoachingCarousel()
+            }
+            HubRow(
+                title = "Dynasty Archives",
+                subtitle = "Franchise titles, all-time leaders & timeline",
+                icon = Icons.Filled.HistoryEdu,
+                accent = BroadcastAmber,
+                tag = "hub_history_button"
+            ) {
+                BroadcastFeedback.trigger(view, BroadcastCue.CLICK, league.soundEffectsEnabled, league.hapticsEnabled)
+                onOpenFranchiseHistory()
+            }
+            val retentionUrgent = league.retentionUltimatum.active || league.jobSecurity <= 40
+            HubRow(
+                title = if (retentionUrgent) "Board Retention Vote (!)" else "Board Retention Status",
+                subtitle = "Job security ${league.jobSecurity}% • ${if (league.retentionUltimatum.active) "ULTIMATUM ACTIVE" else "Emergency vote preview"}",
+                icon = Icons.Filled.Gavel,
+                accent = if (retentionUrgent) BroadcastRed else TextSecondary,
+                tag = "hub_retention_button"
+            ) {
+                BroadcastFeedback.trigger(view, BroadcastCue.CLICK, league.soundEffectsEnabled, league.hapticsEnabled)
+                onOpenRetentionVote()
             }
             HubRow(
                 title = "Save Slots & Sound",

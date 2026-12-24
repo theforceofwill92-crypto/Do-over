@@ -34,17 +34,31 @@ object LeagueGenerator {
         val rng = Random(seed)
         val sportMeta = SportsConfig.sports[sport] ?: SportsConfig.sports.getValue("football")
         val eraMeta = SportsConfig.eras.find { it.id == eraId } ?: SportsConfig.eras[2]
-        val effectiveTeamCount = (customTeamCount ?: eraMeta.teamCount).coerceIn(6, 28)
+        val effectiveTeamCount = (customTeamCount ?: eraMeta.teamCount).coerceIn(6, 32)
         val effectiveSalaryCap = (customSalaryCap ?: eraMeta.salaryCap).coerceAtLeast(5.0)
         val effectiveStartCashBase = customStartCash ?: eraMeta.startCash
 
+        val naOverflow = com.example.data.WorldMarkets.all132
+            .filter { it.continentBloc == "NorthAmerica" }
+            .map { it.toCityTemplate() }
+        val ovOverflow = com.example.data.WorldMarkets.all132
+            .filter { it.continentBloc != "NorthAmerica" }
+            .map { it.toCityTemplate() }
+        val fullNaPool = (NamePools.northAmericaCities + naOverflow)
+            .distinctBy { it.city.trim().lowercase() }
+        val fullOvPool = (NamePools.globalCities.filter { it.continentBloc != "NorthAmerica" } + ovOverflow)
+            .distinctBy { it.city.trim().lowercase() }
+
         val cityPool: List<CityTemplate> = if (eraMeta.isGlobal) {
-            val naTarget = effectiveTeamCount / 2
-            val ovPicked = NamePools.globalCities.take((effectiveTeamCount - naTarget).coerceAtLeast(0))
-            val naPicked = NamePools.northAmericaCities.take(effectiveTeamCount - ovPicked.size)
+            val ovTarget = (effectiveTeamCount - (effectiveTeamCount / 2)).coerceAtLeast(0)
+            val ovPicked = fullOvPool.take(ovTarget)
+            val pickedKeys = ovPicked.map { it.city.trim().lowercase() }.toSet()
+            val naPicked = fullNaPool
+                .filter { it.city.trim().lowercase() !in pickedKeys }
+                .take((effectiveTeamCount - ovPicked.size).coerceAtLeast(0))
             (naPicked + ovPicked).take(effectiveTeamCount)
         } else {
-            NamePools.northAmericaCities.take(effectiveTeamCount)
+            fullNaPool.take(effectiveTeamCount)
         }
 
         val conferences = if (eraMeta.isGlobal) listOf("North America", "Overseas") else listOf("National", "American")
@@ -56,16 +70,16 @@ object LeagueGenerator {
             )
         } else {
             listOf(
-                Division("div_0", "${conferences[0]} East", conferences[0], "NA_East"),
-                Division("div_1", "${conferences[0]} West", conferences[0], "NA_West"),
-                Division("div_2", "${conferences[1]} Europe", conferences[1], if (eraMeta.isGlobal) "Europe" else "NA_Central"),
-                Division("div_3", "${conferences[1]} Asia-Pac", conferences[1], if (eraMeta.isGlobal) "AsiaPac" else "NA_West")
+                Division("div_0", "${conferences[0]} East", conferences[0], "NorthAmerica"),
+                Division("div_1", "${conferences[0]} West", conferences[0], "NorthAmerica"),
+                Division("div_2", if (eraMeta.isGlobal) "${conferences[1]} Europe" else "${conferences[1]} Central", conferences[1], if (eraMeta.isGlobal) "Europe" else "NorthAmerica"),
+                Division("div_3", if (eraMeta.isGlobal) "${conferences[1]} Asia-Pac" else "${conferences[1]} West", conferences[1], if (eraMeta.isGlobal) "AsiaOceania" else "NorthAmerica")
             )
         }
 
         val teams = cityPool.mapIndexed { idx, tpl ->
-            val confIdx = if (eraMeta.isGlobal && !isCompactLeague) {
-                if (tpl.continentBloc.startsWith("NA")) 0 else 1
+            val confIdx = if (eraMeta.isGlobal) {
+                if (tpl.continentBloc == "NorthAmerica") 0 else 1
             } else {
                 idx % 2
             }
@@ -179,7 +193,7 @@ object LeagueGenerator {
             sport = sport,
             playerMakeup = playerMakeup,
             currentYear = eraMeta.startYear,
-            count = 16,
+            count = maxOf(16, (effectiveTeamCount * 1.25).roundToInt()),
             rng = rng
         )
         val initialOfficiating = if (eraId == "futuristic_2050") {

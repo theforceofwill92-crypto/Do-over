@@ -10,10 +10,10 @@ import com.example.model.LegacyArchiveEntry
  */
 object DynastyRecords {
 
-    fun loadLegacyArchive(persistence: LeaguePersistence): List<LegacyArchiveEntry> =
+    suspend fun loadLegacyArchive(persistence: LeaguePersistence): List<LegacyArchiveEntry> =
         persistence.loadLegacyArchive()
 
-    fun archiveCommissionerCareer(
+    suspend fun archiveCommissionerCareer(
         persistence: LeaguePersistence,
         league: LeagueState,
         status: String,

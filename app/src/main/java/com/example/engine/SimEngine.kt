@@ -37,6 +37,7 @@ object SimEngine {
         var lowFanWeeks = currentState.lowFanBoycottWeeks
         var championshipsAwarded = currentState.championshipsAwarded
         var finalsSeriesSummary = currentState.finalsSeriesSummary
+        var finalsSeries = currentState.finalsSeries
         val champHistory = currentState.championsHistory.toMutableList()
         val ringsList = currentState.championshipRings.toMutableList()
 
@@ -68,10 +69,13 @@ object SimEngine {
             )
         } else {
             // Simulate all scheduled games for currentWeek (Finals handled via PostseasonEngine below)
+            val processedGameIds = mutableSetOf<String>()
             for (i in updatedSchedule.indices) {
                 val game = updatedSchedule[i]
-                if (game.week == currentWeek && !game.played && !game.canceledByLockout) {
+                if (game.played) continue
+                if (game.week == currentWeek && !game.canceledByLockout) {
                     if (currentWeek == maxPlayoffWeek && game.isPlayoff && game.id == "po_final") continue
+                    if (!processedGameIds.add(game.id)) continue
                     val home = teamsMap[game.homeId] ?: continue
                     val away = teamsMap[game.awayId] ?: continue
                     val homeRoster = playersList.filter { it.teamId == home.id }
@@ -198,11 +202,17 @@ object SimEngine {
                         playersList = playersList,
                         rng = rng
                     )
-                    updatedSchedule[finalsIdx] = outcome.playedGames.first()
-                    if (outcome.playedGames.size > 1) {
-                        updatedSchedule.addAll(outcome.playedGames.drop(1))
-                    }
+                    val decidingGame = outcome.playedGames.last()
+                    // Keep only the single summary entry in league.schedule; full Best-of-7 games live in finalsSeries.games
+                    updatedSchedule[finalsIdx] = finalsTemplate.copy(
+                        played = true,
+                        boxScore = decidingGame.boxScore,
+                        seriesGameNumber = outcome.playedGames.size,
+                        seriesScoreLabel = outcome.finalScoreSummary
+                    )
+                    finalsSeries = outcome.series
                     outcome.playedGames.forEach { pg ->
+                        if (!processedGameIds.add(pg.id)) return@forEach
                         val b = pg.boxScore ?: return@forEach
                         val statsById = b.playerStats.associateBy { it.playerId }
                         for (pIdx in playersList.indices) {
@@ -213,6 +223,9 @@ object SimEngine {
                                     currentPrimaryStat = p.currentPrimaryStat + st.stat1,
                                     currentSecondaryStat = p.currentSecondaryStat + st.stat2,
                                     currentTertiaryStat = p.currentTertiaryStat + st.stat3,
+                                    careerPrimaryStat = p.careerPrimaryStat + st.stat1,
+                                    careerSecondaryStat = p.careerSecondaryStat + st.stat2,
+                                    careerTertiaryStat = p.careerTertiaryStat + st.stat3,
                                     gamesPlayedThisYear = p.gamesPlayedThisYear + 1
                                 )
                             }
@@ -556,6 +569,7 @@ object SimEngine {
             lowFanBoycottWeeks = lowFanWeeks,
             championshipsAwarded = championshipsAwarded,
             finalsSeriesSummary = finalsSeriesSummary,
+            finalsSeries = finalsSeries,
             teams = teamsMap.values.toList(),
             players = depthPlayers,
             freeAgents = depthFreeAgents,
@@ -603,6 +617,7 @@ object SimEngine {
         if (!isWeekCanceledByLockout && currentWeek in 4..regWeeks && rng.nextDouble() < 0.10) {
             intermediateState = RelocationEngine.generateBidIfNeeded(intermediateState, rng, force = false)
         }
+        intermediateState = CommissionerMandatesEngine.refreshProgress(intermediateState)
         if (intermediateState.firedReason == null) {
             val midSeasonFired = EndgameEngine.evaluateMidSeasonFiringTriggers(intermediateState)
             if (midSeasonFired != null) {
@@ -997,6 +1012,7 @@ object SimEngine {
             alignment = state.alignment.copy(lockedMatchups = emptyList()),
             teams = resetTeams,
             players = nextPlayers,
+            draftPicks = DraftPickEngine.ensureLeaguePicks(resetTeams, nextYear, state.draftPicks),
             schedule = freshSchedule,
             activeCrisis = lockoutCrisis ?: wonderkidCrisis,
             newsTicker = news.take(40),
@@ -1011,9 +1027,15 @@ object SimEngine {
             tradeRumors = emptyList(),
             finalsHostCity = null,
             finalsSeriesSummary = null,
+            finalsSeries = null,
             disasterDraftPriorityTeamId = null,
             offseasonWizard = OffseasonWizardState(active = false)
-        ).let { CrisisDirector.resetForNewSeason(it, nextYear) }
+        )
+            .let { CrisisDirector.resetForNewSeason(it, nextYear) }
+            .let { CommissionerMandatesEngine.evaluateAndRollover(it, nextYear) }
+            .let { EconomyCycleEngine.rolloverSeason(it, nextYear, rng) }
+            .let { s -> s.copy(coachMarket = CoachingMarketEngine.ensureCandidates(s.copy(coachMarket = emptyList()), rng)) }
+            .let { RetentionVoteEngine.checkUltimatum(it) }
     }
 
     fun applyCrisisResolution(state: LeagueState, option: CrisisOption, rng: Random = Random.Default): LeagueState {

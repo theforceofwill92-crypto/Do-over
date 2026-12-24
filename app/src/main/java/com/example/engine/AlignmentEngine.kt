@@ -81,31 +81,50 @@ object AlignmentEngine {
         } else {
             // < 4 overseas teams: Keep NA conferences only, attach overseas teams to coastal NA divisions with warning
             conferences = listOf("National", "American")
-            divisions += Division("div_nat_east", "National East Coastal (UTC-5)", "National", "NorthAmerica")
-            divisions += Division("div_nat_west", "National West Coastal (UTC-8)", "National", "NorthAmerica")
-            divisions += Division("div_ame_east", "American Central/East (UTC-5/-6)", "American", "NorthAmerica")
-            divisions += Division("div_ame_west", "American Pacific/West (UTC-7/-8)", "American", "NorthAmerica")
-
-            assignNorthAmericaWithDualCitySplit(
-                naTeams = naTeams,
-                confA = "National",
-                confB = "American",
-                eastDivA = "div_nat_east",
-                westDivA = "div_nat_west",
-                centralDivB = "div_ame_east",
-                coastalDivB = "div_ame_west",
-                out = updatedTeamsMap
-            )
+            val isCompactDomestic = state.teams.size <= 10
+            if (isCompactDomestic) {
+                divisions += Division("div_nat_all", "National Division", "National", "NorthAmerica")
+                divisions += Division("div_ame_all", "American Division", "American", "NorthAmerica")
+                assignNorthAmericaWithDualCitySplit(
+                    naTeams = naTeams,
+                    confA = "National",
+                    confB = "American",
+                    eastDivA = "div_nat_all",
+                    westDivA = "div_nat_all",
+                    centralDivB = "div_ame_all",
+                    coastalDivB = "div_ame_all",
+                    out = updatedTeamsMap
+                )
+            } else {
+                divisions += Division("div_nat_east", "National East Coastal (UTC-5)", "National", "NorthAmerica")
+                divisions += Division("div_nat_west", "National West Coastal (UTC-8)", "National", "NorthAmerica")
+                divisions += Division("div_ame_east", "American Central/East (UTC-5/-6)", "American", "NorthAmerica")
+                divisions += Division("div_ame_west", "American Pacific/West (UTC-7/-8)", "American", "NorthAmerica")
+                assignNorthAmericaWithDualCitySplit(
+                    naTeams = naTeams,
+                    confA = "National",
+                    confB = "American",
+                    eastDivA = "div_nat_east",
+                    westDivA = "div_nat_west",
+                    centralDivB = "div_ame_east",
+                    coastalDivB = "div_ame_west",
+                    out = updatedTeamsMap
+                )
+            }
 
             if (overseasTeams.isNotEmpty()) {
                 overseasTeams.forEachIndexed { idx, t ->
                     val isAtlanticSide = t.continentBloc == "Europe" || t.continentBloc == "SouthAmerica"
                     val conf = if (idx % 2 == 0) "National" else "American"
-                    val divId = when {
-                        conf == "National" && isAtlanticSide -> "div_nat_east"
-                        conf == "National" -> "div_nat_west"
-                        isAtlanticSide -> "div_ame_east"
-                        else -> "div_ame_west"
+                    val divId = if (isCompactDomestic) {
+                        if (conf == "National") "div_nat_all" else "div_ame_all"
+                    } else {
+                        when {
+                            conf == "National" && isAtlanticSide -> "div_nat_east"
+                            conf == "National" -> "div_nat_west"
+                            isAtlanticSide -> "div_ame_east"
+                            else -> "div_ame_west"
+                        }
                     }
                     updatedTeamsMap[t.id] = t.copy(conferenceId = conf, divisionId = divId)
                 }

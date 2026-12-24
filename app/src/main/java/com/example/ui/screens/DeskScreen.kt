@@ -76,6 +76,10 @@ fun DeskScreen(
     onRespondCrisis: () -> Unit = {},
     onOpenRelocation: () -> Unit = {},
     onOpenHub: () -> Unit = {},
+    onOpenFreeAgency: () -> Unit = {},
+    onOpenPressConference: () -> Unit = {},
+    onWatchLive: (ScheduledGame) -> Unit = {},
+    onOpenRetentionVote: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
@@ -94,9 +98,23 @@ fun DeskScreen(
     val pendingTrades = league.tradeProposals.count { it.status == "PENDING" }
     val openDiscCount = league.disciplineCases.count { !it.resolved }
     val prUrgent = league.fanSentiment < 40
+    val capViolators = remember(league.teams, league.players, league.salaryCap) {
+        com.example.engine.FreeAgencyMarketEngine.overCapCount(league)
+    }
+    val presserDue = remember(league.year, league.week, league.lastPressConferenceYear, league.lastPressConferenceWeek) {
+        com.example.engine.PressConferenceEngine.isDue(league)
+    }
 
     // Consolidate alerts into a single priority-ordered stack (primary visible, rest expandable)
     val deskAlerts = buildList {
+        if (league.retentionUltimatum.active || league.jobSecurity <= 35) {
+            add(DeskAlertData(
+                if (league.retentionUltimatum.active) "EMERGENCY BOARD RETENTION VOTE" else "JOB SECURITY CRITICAL (${league.jobSecurity}%)",
+                "Board confidence has collapsed. Deliver your closing pitch before an ouster vote.",
+                BroadcastRed,
+                onOpenRetentionVote
+            ))
+        }
         if (league.seasonsCompleted >= 30) {
             add(DeskAlertData("30-SEASON LEGACY • ANNOUNCE RETIREMENT", "Choose your Successor and engrave your 0–1000 Legacy Plaque.", BroadcastEmerald, onAnnounceRetirement))
         }
@@ -144,17 +162,23 @@ fun DeskScreen(
         if (pendingReloc > 0) {
             add(DeskAlertData("STADIUM & RELOCATION ($pendingReloc PENDING)", "Review arena subsidy battles or approve a franchise move.", BroadcastAmber, onOpenRelocation))
         }
+        if (capViolators > 0) {
+            add(DeskAlertData("CAP ALERT: $capViolators CLUB${if (capViolators == 1) "" else "S"} OVER TAX", "Open Free Agency & Cap Desk to inspect payrolls or waive deals.", BroadcastAmber, onOpenFreeAgency))
+        }
+        if (presserDue) {
+            add(DeskAlertData("WEEKLY PRESSER READY (WK ${league.week})", "Step to the mic for 3 strategic questions that move approval.", BroadcastSky, onOpenPressConference))
+        }
     }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(BroadcastBg),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.example.ui.components.NewsTickerBanner(
                     league = league,
                     onNavigate = onTickerNavigate,
@@ -200,7 +224,7 @@ fun DeskScreen(
                             else " • Deadline in $wksLeft wk${if (wksLeft == 1) "" else "s"}"
                         } else ""
                         Text(
-                            text = "Commish ${league.commissionerName}$deadlineText",
+                            text = "${league.teams.size} Clubs • Commish ${league.commissionerName}$deadlineText",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -329,6 +353,20 @@ fun DeskScreen(
                     tag = "open_desk_hub_button",
                     onClick = onOpenHub
                 )
+                QuickDeskChip(
+                    label = "Free Agency",
+                    icon = Icons.Filled.Shield,
+                    tint = BroadcastEmerald,
+                    tag = "open_fa_desk_button",
+                    onClick = onOpenFreeAgency
+                )
+                QuickDeskChip(
+                    label = if (com.example.engine.PressConferenceEngine.isDue(league)) "Presser (!)" else "Presser",
+                    icon = Icons.Filled.Campaign,
+                    tint = BroadcastSky,
+                    tag = "open_presser_button",
+                    onClick = onOpenPressConference
+                )
                 if (isPreSeason) {
                     QuickDeskChip(
                         label = "Schedule",
@@ -343,6 +381,9 @@ fun DeskScreen(
 
         // Stakeholder Pulse Grid
         item { ApprovalMetersGrid(league = league) }
+
+        // Owner Season Mandates & Job Security
+        item { com.example.ui.components.SeasonMandatesCard(league = league) }
 
         // Teams on Bye or Postseason Snapshot
         if (league.week <= regWeeks) {
@@ -394,7 +435,23 @@ fun DeskScreen(
         } else if (upcomingGames.isNotEmpty()) {
             item { Text("WEEK ${league.week} FEATURED SLATE", style = MaterialTheme.typography.labelMedium, color = BroadcastSky) }
             items(upcomingGames, key = { it.id }) { game ->
-                MatchupCard(game = game, teams = league.teams, onClick = { if (game.played) onOpenBoxScore(game) })
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MatchupCard(game = game, teams = league.teams, onClick = { if (game.played) onOpenBoxScore(game) else onWatchLive(game) })
+                    if (game == upcomingGames.first()) {
+                        OutlinedButton(
+                            onClick = { onWatchLive(game) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("desk_watch_live_featured"),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BroadcastAmber)
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Watch Live Broadcast", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Watch Live Play-by-Play Broadcast", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
             }
         }
 

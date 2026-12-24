@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -31,19 +32,49 @@ import com.example.ui.theme.*
 fun PlayersScreen(
     league: LeagueState,
     onOpenPlayerDetail: (Player) -> Unit,
+    onOpenFreeAgency: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var mode by remember { mutableStateOf("LEADERS") } // "LEADERS" | "WATCH" | "RECORDS"
     val sportMeta = SportsConfig.sports[league.sport] ?: SportsConfig.sports.getValue("football")
     val teamsById = remember(league.teams) { league.teams.associateBy { it.id } }
 
+    val overCap = remember(league.teams, league.players, league.salaryCap) {
+        com.example.engine.FreeAgencyMarketEngine.overCapCount(league)
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(BroadcastBg),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BroadcastSurface)
+                    .border(1.dp, if (overCap > 0) BroadcastAmber.copy(alpha = 0.6f) else BroadcastBorder, RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenFreeAgency)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("players_open_fa_desk_bar"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Free Agency & Cap Desk", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(
+                        text = "${league.freeAgents.size} FAs available • " + if (overCap > 0) "$overCap club(s) over luxury tax" else "All clubs under cap",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (overCap > 0) BroadcastAmber else BroadcastEmerald
+                    )
+                }
+                Text("OPEN →", style = MaterialTheme.typography.labelSmall, color = BroadcastSky)
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("LEADERS" to "Leaders", "WATCH" to "Watchlist", "RECORDS" to "Records & HOF").forEach { (id, label) ->

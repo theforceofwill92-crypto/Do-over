@@ -493,15 +493,21 @@ object OffseasonEngine {
             tradeRumors = emptyList(),
             finalsHostCity = null,
             finalsSeriesSummary = null,
+            finalsSeries = null,
             disasterDraftPriorityTeamId = null,
             weeklyAwards = emptyList(),
             disciplineCases = emptyList(),
-            freeAgents = RosterDepthEngine.generateFreeAgentPool(state.sport, state.playerMakeup, nextYear, 16, rng),
+            freeAgents = RosterDepthEngine.generateFreeAgentPool(state.sport, state.playerMakeup, nextYear, maxOf(16, (resetTeams.size * 1.25).roundToInt()), rng),
             draftProspects = emptyList(),
             scoutingReports = emptyMap(),
             trendHistory = withSnapshot.trendHistory,
             peakSalaryCap = maxOf(state.peakSalaryCap, state.salaryCap),
             offseasonWizard = OffseasonWizardState(active = false)
-        ).let { CrisisDirector.resetForNewSeason(it, nextYear) }
+        )
+            .let { CrisisDirector.resetForNewSeason(it, nextYear) }
+            .let { CommissionerMandatesEngine.evaluateAndRollover(it, nextYear) }
+            .let { EconomyCycleEngine.rolloverSeason(it, nextYear, rng) }
+            .let { s -> s.copy(coachMarket = CoachingMarketEngine.ensureCandidates(s.copy(coachMarket = emptyList()), rng)) }
+            .let { RetentionVoteEngine.checkUltimatum(it) }
     }
 }

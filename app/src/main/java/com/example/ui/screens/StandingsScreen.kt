@@ -106,15 +106,16 @@ fun StandingsScreen(
                             FilterChip(
                                 selected = selectedConf == "ALL",
                                 onClick = { selectedConf = "ALL" },
-                                label = { Text("All League") },
+                                label = { Text("All (${league.teams.size})") },
                                 modifier = Modifier.height(48.dp)
                             )
                         }
                         items(league.alignment.conferences) { conf ->
+                            val confCount = league.teams.count { it.conferenceId == conf }
                             FilterChip(
                                 selected = selectedConf == conf,
                                 onClick = { selectedConf = conf },
-                                label = { Text(conf) },
+                                label = { Text("$conf ($confCount)") },
                                 modifier = Modifier.height(48.dp)
                             )
                         }

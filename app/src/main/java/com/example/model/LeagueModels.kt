@@ -70,6 +70,7 @@ data class LeagueState(
     val expansionDraftConfig: ExpansionDraftConfig = ExpansionDraftConfig(),
     val finalsHostCity: String? = null,
     val finalsSeriesSummary: String? = null,
+    val finalsSeries: FinalsSeriesState? = null,
     val globalBroadcastTimezone: String = "atlantic_balanced",
     val lastFinalsAuctionYear: Int = 0,
     val lastGlobalTimezoneYear: Int = 0,
@@ -116,7 +117,14 @@ data class LeagueState(
     val awardsGalaHistory: List<SeasonAwardsGala> = emptyList(),
     val pendingRelocationBids: List<RelocationBid> = emptyList(),
     val rivalries: List<RivalryRecord> = emptyList(),
-    val boardLobbyUsedKeys: List<String> = emptyList()
+    val boardLobbyUsedKeys: List<String> = emptyList(),
+    val seasonMandates: List<SeasonMandate> = emptyList(),
+    val jobSecurity: Int = 82,
+    val lastPressConferenceWeek: Int = 0,
+    val lastPressConferenceYear: Int = 0,
+    val economyState: EconomyState = EconomyState(),
+    val retentionUltimatum: RetentionUltimatumState = RetentionUltimatumState(),
+    val coachMarket: List<CoachCandidate> = emptyList()
 )
 
 data class ExpansionDraftConfig(
@@ -576,3 +584,14 @@ data class SeasonAnalyticsSnapshot(
     val topDefense: String = "N/A",
     val avgFatigue: Double = 0.0
 )
+
+data class FinalsSeriesState(
+    val year: Int,
+    val label: String,
+    val championId: String = "",
+    val runnerUpId: String = "",
+    val summary: String = "",
+    val isBestOf7: Boolean = false,
+    val games: List<ScheduledGame> = emptyList()
+)
+

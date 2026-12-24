@@ -197,7 +197,42 @@ object MergerAndExpansionEngine {
             lastMergerOutcome = outcomeMeta.title,
             newsTicker = news.take(40)
         )
-        return AlignmentEngine.autoRealign(merged)
+        val realigned = AlignmentEngine.autoRealign(merged)
+        return syncAfterTeamCountChange(realigned, rng)
+    }
+
+    /**
+     * Synchronizes dependent league systems after expansion or merger:
+     * ensures future draft picks, jersey numbers, refreshed open markets,
+     * and rebuilds the regular-season schedule if still in Pre-Season (Wk 1, no games played).
+     */
+    fun syncAfterTeamCountChange(
+        state: LeagueState,
+        rng: Random = Random.Default
+    ): LeagueState {
+        val sportMeta = SportsConfig.sports[state.sport] ?: SportsConfig.sports.getValue("football")
+        val updatedPicks = DraftPickEngine.ensureLeaguePicks(state.teams, state.year, state.draftPicks)
+        val refreshedPool = WorldMarkets.refreshOpenMarketPool(state.teams, rng)
+        val rebuiltSchedule = if (state.week == 1 && state.schedule.none { it.played }) {
+            ScheduleEngine.generateRegularSchedule(
+                teams = state.teams,
+                players = state.players,
+                gamesPerTeam = sportMeta.gamesPerTeam,
+                byeWeeksPerTeam = state.alignment.byeWeeksPerTeam,
+                lockedMatchups = state.alignment.lockedMatchups,
+                rng = rng
+            )
+        } else {
+            state.schedule
+        }
+        return JerseyRetirementEngine.ensureLeagueJerseyNumbers(
+            state.copy(
+                draftPicks = updatedPicks,
+                openMarketPool = refreshedPool,
+                schedule = rebuiltSchedule
+            ),
+            seed = rng.nextLong()
+        )
     }
 
     /**
@@ -410,6 +445,7 @@ object MergerAndExpansionEngine {
             updated,
             "Expanded by ${newTeams.size} franchises ($clubsLabel) for net +$${netFee.toInt()}M."
         )
-        return ContinentalExpansionEngine.attachOverseasToCoastalDivisions(withMilestone)
+        val attached = ContinentalExpansionEngine.attachOverseasToCoastalDivisions(withMilestone)
+        return syncAfterTeamCountChange(attached, rng)
     }
 }
