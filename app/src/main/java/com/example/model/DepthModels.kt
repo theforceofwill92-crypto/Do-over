@@ -78,3 +78,12 @@ data class OwnerVoteTally(
     val passed: Boolean,
     val summary: String
 )
+
+data class MinorAffiliate(
+    val id: String,
+    val name: String,
+    val city: String,
+    val wins: Int = 0,
+    val losses: Int = 0
+)
+

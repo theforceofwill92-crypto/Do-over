@@ -124,7 +124,9 @@ data class LeagueState(
     val lastPressConferenceYear: Int = 0,
     val economyState: EconomyState = EconomyState(),
     val retentionUltimatum: RetentionUltimatumState = RetentionUltimatumState(),
-    val coachMarket: List<CoachCandidate> = emptyList()
+    val coachMarket: List<CoachCandidate> = emptyList(),
+    val askedPressQuestionIds: List<String> = emptyList(),
+    val weeklyEventTags: List<String> = emptyList()
 )
 
 data class ExpansionDraftConfig(
@@ -292,7 +294,8 @@ data class Team(
     val merchBoostSeasonYear: Int = 0,
     val stadiumName: String = "",
     val stadiumCapacity: Int = 0,
-    val luxurySuiteBoost: Boolean = false
+    val luxurySuiteBoost: Boolean = false,
+    val minorAffiliate: MinorAffiliate? = null
 )
 
 data class RetiredNumberEntry(
@@ -346,7 +349,8 @@ data class Player(
     val potwCount: Int = 0,
     val suspensionWeeks: Int = 0,
     val nickname: String? = null,
-    val jerseyNumber: Int = -1
+    val jerseyNumber: Int = -1,
+    val rosterLevel: String = "MAJOR" // "MAJOR" | "MINOR"
 )
 
 fun Player.displayNameWithNickname(): String {

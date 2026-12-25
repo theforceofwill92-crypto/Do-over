@@ -469,6 +469,7 @@ object SimEngine {
         }
 
         // Tick down injuries/suspensions & roll rare minor injury so depth charts & FA signing stay alive
+        var hadInjuryEvent = false
         for (pIdx in playersList.indices) {
             val p = playersList[pIdx]
             var nextInj = (p.injuryWeeks - 1).coerceAtLeast(0)
@@ -477,6 +478,7 @@ object SimEngine {
             if (nextInj == 0 && !p.bannedForLife && rng.nextDouble() < 0.015) {
                 nextInj = rng.nextInt(2, 5)
                 careerInj += 1
+                hadInjuryEvent = true
                 if (p.rating >= 79) {
                     val tAbbr = teamsMap[p.teamId]?.abbreviation ?: "PRO"
                     news.add(
@@ -497,9 +499,16 @@ object SimEngine {
                 playersList[pIdx] = p.copy(injuryWeeks = nextInj, suspensionWeeks = nextSusp, careerInjuries = careerInj)
             }
         }
-        val (depthPlayers, depthFreeAgents) = RosterDepthEngine.autoSignInjuredGaps(
+        val (postCallUpPlayers, hadInjuryCallUp) = MinorLeagueEngine.autoCallUpInjuredGaps(
             teams = teamsMap.values.toList(),
             players = playersList,
+            year = currentState.year,
+            week = currentWeek,
+            newsOut = news
+        )
+        val (depthPlayers, depthFreeAgents) = RosterDepthEngine.autoSignInjuredGaps(
+            teams = teamsMap.values.toList(),
+            players = postCallUpPlayers,
             freeAgents = currentState.freeAgents,
             salaryCap = currentState.salaryCap,
             year = currentState.year,
@@ -556,6 +565,29 @@ object SimEngine {
         }
         val nextPendingRules = if (currentWeek == regWeeks) emptyList() else currentState.pendingNewlyPassedRules
 
+        val hasUpsetEvent = weekPlayedGames.any { g ->
+            val box = g.boxScore ?: return@any false
+            val homeTeam = teamsMap[g.homeId] ?: return@any false
+            val awayTeam = teamsMap[g.awayId] ?: return@any false
+            val margin = kotlin.math.abs(box.homeScore - box.awayScore)
+            (homeTeam.wins > awayTeam.wins + 2 && box.awayScore > box.homeScore) ||
+                (awayTeam.wins > homeTeam.wins + 2 && box.homeScore > box.awayScore) ||
+                margin in 1..2
+        }
+        val hasTvFlexEvent = weekPlayedGames.any { it.broadcastSlot == "primeTime" || it.isLockedMatchup } ||
+            currentState.shortRestFlexGames > 0
+        val emittedWeekTags = buildList {
+            if (hadInjuryEvent) add("INJURY")
+            if (newDisciplineCases.isNotEmpty()) add("DISCIPLINE")
+            if (hadInjuryCallUp) add("CALLUP")
+            if (hasUpsetEvent) add("UPSET")
+            if (hasTvFlexEvent) add("TV_FLEX")
+            if (currentState.rivalLeague.isActive) add("RIVAL_LEAGUE")
+            if (fanApp < 45) add("LOW_SENTIMENT")
+            // Carry over manual user action tags (TRADE / CALLUP / DISCIPLINE) once into the current week
+            addAll(currentState.weeklyEventTags.filter { it == "TRADE" || it == "CALLUP" || it == "DISCIPLINE" })
+        }.distinct()
+
         var intermediateState = currentState.copy(
             week = currentWeek + 1,
             leagueCash = cash,
@@ -583,8 +615,11 @@ object SimEngine {
             championshipRings = ringsList,
             seasonAnalytics = updatedAnalytics,
             pendingNewlyPassedRules = nextPendingRules,
+            weeklyEventTags = emittedWeekTags,
             firedReason = firedReason
         )
+            .let { FreeAgentPoolManager.replenishFreeAgentsIfLow(it, rng) }
+            .let { MinorLeagueEngine.simulateWeeklyTick(it, rng) }
         // Update rivalry heat & records for all games completed this week
         var rivalryState = RivalryEngine.ensureSeedRivalries(intermediateState)
         val tLookup = rivalryState.teams.associateBy { it.id }
@@ -702,6 +737,7 @@ object SimEngine {
                 intermediateState = intermediateState.copy(
                     tradeRumors = rumors,
                     tradeProposals = proposals,
+                    weeklyEventTags = (intermediateState.weeklyEventTags + if (tradeNews.isNotEmpty()) listOf("TRADE") else emptyList()).distinct(),
                     newsTicker = (tradeNews + intermediateState.newsTicker).take(40)
                 )
             }
@@ -1034,7 +1070,9 @@ object SimEngine {
             .let { CrisisDirector.resetForNewSeason(it, nextYear) }
             .let { CommissionerMandatesEngine.evaluateAndRollover(it, nextYear) }
             .let { EconomyCycleEngine.rolloverSeason(it, nextYear, rng) }
-            .let { s -> s.copy(coachMarket = CoachingMarketEngine.ensureCandidates(s.copy(coachMarket = emptyList()), rng)) }
+            .let { s -> s.copy(teams = MinorLeagueEngine.resetSeasonRecords(s.teams), coachMarket = CoachingMarketEngine.ensureCandidates(s.copy(coachMarket = emptyList()), rng)) }
+            .let { MinorLeagueEngine.ensureAffiliates(it, rng) }
+            .let { FreeAgentPoolManager.replenishFreeAgentsIfLow(it, rng) }
             .let { RetentionVoteEngine.checkUltimatum(it) }
     }
 

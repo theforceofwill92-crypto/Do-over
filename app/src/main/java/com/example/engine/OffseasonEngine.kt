@@ -507,7 +507,9 @@ object OffseasonEngine {
             .let { CrisisDirector.resetForNewSeason(it, nextYear) }
             .let { CommissionerMandatesEngine.evaluateAndRollover(it, nextYear) }
             .let { EconomyCycleEngine.rolloverSeason(it, nextYear, rng) }
-            .let { s -> s.copy(coachMarket = CoachingMarketEngine.ensureCandidates(s.copy(coachMarket = emptyList()), rng)) }
+            .let { s -> s.copy(teams = MinorLeagueEngine.resetSeasonRecords(s.teams), coachMarket = CoachingMarketEngine.ensureCandidates(s.copy(coachMarket = emptyList()), rng)) }
+            .let { MinorLeagueEngine.ensureAffiliates(it, rng) }
+            .let { FreeAgentPoolManager.replenishFreeAgentsIfLow(it, rng) }
             .let { RetentionVoteEngine.checkUltimatum(it) }
     }
 }

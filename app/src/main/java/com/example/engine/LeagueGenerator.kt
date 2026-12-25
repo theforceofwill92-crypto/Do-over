@@ -280,7 +280,7 @@ object LeagueGenerator {
             baseYear = eraMeta.startYear,
             existingPicks = emptyList()
         )
-        val withNumbers = JerseyRetirementEngine.ensureLeagueJerseyNumbers(
+        val withAffiliates = MinorLeagueEngine.ensureAffiliates(
             aligned.copy(
                 simPace = simPace,
                 schedule = schedule,
@@ -288,9 +288,14 @@ object LeagueGenerator {
                 sportsTalkFeed = initialTalk,
                 draftPicks = initialPicks
             ),
+            rng = rng
+        )
+        val withNumbers = JerseyRetirementEngine.ensureLeagueJerseyNumbers(
+            withAffiliates,
             seed = seed
         )
         return RivalryEngine.ensureSeedRivalries(withNumbers)
+            .let { FreeAgentPoolManager.replenishFreeAgentsIfLow(it, rng) }
     }
 
     fun generatePlayer(

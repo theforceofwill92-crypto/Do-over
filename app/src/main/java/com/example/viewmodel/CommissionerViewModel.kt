@@ -286,9 +286,22 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
 
     fun ruleOnDisciplineCase(caseId: String, rulingId: String) {
         val current = _uiState.value.activeLeague ?: return
-        val next = com.example.data.InfractionsData.applyRuling(current, caseId, rulingId)
+        val ruled = com.example.data.InfractionsData.applyRuling(current, caseId, rulingId)
+        val next = ruled.copy(weeklyEventTags = (ruled.weeklyEventTags + "DISCIPLINE").distinct())
         val rulingLabel = com.example.data.InfractionsData.rulingOptions.find { it.id == rulingId }?.label ?: "Enacted"
         commitLeague(next, "Discipline ruling issued: $rulingLabel")
+    }
+
+    fun callUpMinorPlayer(playerId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.MinorLeagueEngine.callUpPlayer(current, playerId)
+        if (next != current) commitLeague(next, "Prospect called up to the major roster!")
+    }
+
+    fun optionDownMajorPlayer(playerId: String) {
+        val current = _uiState.value.activeLeague ?: return
+        val next = com.example.engine.MinorLeagueEngine.optionDownPlayer(current, playerId)
+        if (next != current) commitLeague(next, "Player optioned to minor league affiliate!")
     }
 
     fun upgradeReplayTech() {
@@ -525,7 +538,8 @@ class CommissionerViewModel(application: Application) : AndroidViewModel(applica
             _uiState.update { it.copy(statusMessage = "Trade Deadline has passed — rosters are locked!") }
             return
         }
-        val next = com.example.engine.TradeEngine.approveTrade(current, proposalId)
+        val traded = com.example.engine.TradeEngine.approveTrade(current, proposalId)
+        val next = traded.copy(weeklyEventTags = (traded.weeklyEventTags + "TRADE").distinct())
         commitLeague(next, "Trade approved! Rosters & depth charts updated.")
     }
 

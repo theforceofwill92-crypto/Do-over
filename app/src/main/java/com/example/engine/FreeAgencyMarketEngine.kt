@@ -68,21 +68,23 @@ object FreeAgencyMarketEngine {
             if (it.id == team.id) it.copy(payroll = newPayroll) else it
         }
         val overTag = if (newPayroll > state.salaryCap) " (Luxury Tax!)" else ""
-        return state.copy(
-            teams = nextTeams,
-            players = nextPlayers,
-            freeAgents = nextFa,
-            tvHype = (state.tvHype + 1).coerceAtMost(100),
-            newsTicker = NewsTickerHelper.prepend(
-                state.newsTicker,
-                NewsItem(
-                    id = "n_sign_${state.year}_${state.week}_$playerId",
-                    year = state.year,
-                    week = state.week,
-                    category = "trade",
-                    headline = "FREE AGENCY: ${team.abbreviation} signs ${signed.name} (${signed.position}, ${signed.rating} OVR, \$${signed.salaryMillions}M)$overTag.",
-                    targetType = "player",
-                    targetId = signed.id
+        return FreeAgentPoolManager.replenishFreeAgentsIfLow(
+            state.copy(
+                teams = nextTeams,
+                players = nextPlayers,
+                freeAgents = nextFa,
+                tvHype = (state.tvHype + 1).coerceAtMost(100),
+                newsTicker = NewsTickerHelper.prepend(
+                    state.newsTicker,
+                    NewsItem(
+                        id = "n_sign_${state.year}_${state.week}_$playerId",
+                        year = state.year,
+                        week = state.week,
+                        category = "trade",
+                        headline = "FREE AGENCY: ${team.abbreviation} signs ${signed.name} (${signed.position}, ${signed.rating} OVR, \$${signed.salaryMillions}M)$overTag.",
+                        targetType = "player",
+                        targetId = signed.id
+                    )
                 )
             )
         )
@@ -100,22 +102,24 @@ object FreeAgencyMarketEngine {
             if (it.id == team.id) it.copy(payroll = newPayroll) else it
         }
         val deadCapHit = if (player.salaryMillions >= 6.0) 1.5 else 0.0
-        return state.copy(
-            leagueCash = ((state.leagueCash - deadCapHit) * 10.0).roundToInt() / 10.0,
-            unionHappiness = (state.unionHappiness - 1).coerceIn(0, 100),
-            teams = nextTeams,
-            players = nextPlayers,
-            freeAgents = nextFa,
-            newsTicker = NewsTickerHelper.prepend(
-                state.newsTicker,
-                NewsItem(
-                    id = "n_waive_${state.year}_${state.week}_$playerId",
-                    year = state.year,
-                    week = state.week,
-                    category = "general",
-                    headline = "WAIVER WIRE: ${team.abbreviation} releases ${player.name} (${player.position}, ${player.rating} OVR) — frees \$${player.salaryMillions}M cap space.",
-                    targetType = "team",
-                    targetId = team.id
+        return FreeAgentPoolManager.replenishFreeAgentsIfLow(
+            state.copy(
+                leagueCash = ((state.leagueCash - deadCapHit) * 10.0).roundToInt() / 10.0,
+                unionHappiness = (state.unionHappiness - 1).coerceIn(0, 100),
+                teams = nextTeams,
+                players = nextPlayers,
+                freeAgents = nextFa,
+                newsTicker = NewsTickerHelper.prepend(
+                    state.newsTicker,
+                    NewsItem(
+                        id = "n_waive_${state.year}_${state.week}_$playerId",
+                        year = state.year,
+                        week = state.week,
+                        category = "general",
+                        headline = "WAIVER WIRE: ${team.abbreviation} releases ${player.name} (${player.position}, ${player.rating} OVR) — frees \$${player.salaryMillions}M cap space.",
+                        targetType = "team",
+                        targetId = team.id
+                    )
                 )
             )
         )

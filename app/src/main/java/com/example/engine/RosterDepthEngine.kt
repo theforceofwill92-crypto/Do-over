@@ -53,7 +53,7 @@ object RosterDepthEngine {
         val mutableFa = freeAgents.toMutableList()
 
         for (team in teams) {
-            val clubRoster = mutablePlayers.filter { it.teamId == team.id }
+            val clubRoster = mutablePlayers.filter { it.teamId == team.id && it.rosterLevel != "MINOR" }
             val injuredPositions = clubRoster
                 .filter { it.injuryWeeks > 0 || it.suspensionWeeks > 0 || it.bannedForLife }
                 .map { it.position }

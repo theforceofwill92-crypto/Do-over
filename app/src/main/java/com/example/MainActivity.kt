@@ -565,6 +565,8 @@ fun CommissionerApp(viewModel: CommissionerViewModel = viewModel()) {
                     viewModel.openDepthChart(null)
                     viewModel.openTeamDetail(team)
                 },
+                onCallUpPlayer = viewModel::callUpMinorPlayer,
+                onOptionDownPlayer = viewModel::optionDownMajorPlayer,
                 onDismiss = { viewModel.openDepthChart(null) }
             )
         }

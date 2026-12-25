@@ -225,14 +225,19 @@ object MergerAndExpansionEngine {
         } else {
             state.schedule
         }
-        return JerseyRetirementEngine.ensureLeagueJerseyNumbers(
+        val withAffiliates = MinorLeagueEngine.ensureAffiliates(
             state.copy(
                 draftPicks = updatedPicks,
                 openMarketPool = refreshedPool,
                 schedule = rebuiltSchedule
             ),
+            rng = rng
+        )
+        return JerseyRetirementEngine.ensureLeagueJerseyNumbers(
+            withAffiliates,
             seed = rng.nextLong()
         )
+            .let { FreeAgentPoolManager.replenishFreeAgentsIfLow(it, rng) }
     }
 
     /**

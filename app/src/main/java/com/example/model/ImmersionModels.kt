@@ -149,6 +149,7 @@ data class PressQuestion(
     val outlet: String,
     val topic: String,
     val prompt: String,
-    val options: List<PressAnswerOption>
+    val options: List<PressAnswerOption>,
+    val eventTag: String = "GENERAL"
 )
 

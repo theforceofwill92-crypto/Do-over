@@ -93,7 +93,29 @@ fun PressConferenceModal(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("${activeQ.outlet.uppercase()} • ${activeQ.topic.uppercase()}", style = MaterialTheme.typography.labelSmall, color = BroadcastAmber)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${activeQ.outlet.uppercase()} • ${activeQ.topic.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BroadcastAmber,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    color = if (activeQ.eventTag == "GENERAL") BroadcastSurfaceElevated else BroadcastSky.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = activeQ.eventTag.replace("_", " "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (activeQ.eventTag == "GENERAL") TextSecondary else BroadcastSky,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             Text("\"${activeQ.prompt}\"", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                         }
 

@@ -1,116 +1,136 @@
 package com.example.engine
 
+import com.example.data.PressQuestionBank
 import com.example.model.LeagueState
 import com.example.model.NewsItem
 import com.example.model.PressAnswerOption
 import com.example.model.PressQuestion
+import kotlin.random.Random
 
 /**
- * Generates contextual Weekly Press Conference sessions (3 reporter questions,
- * each with Diplomatic / Bold Spin / Transparent strategic answers).
+ * Generates non-repeating, event-reactive Weekly Press Conference sessions
+ * backed by PressQuestionBank (48 questions across 9 tag buckets) with dynamic
+ * {teamName}, {playerName}, and {scoreline} placeholders and a rolling 60-ID history cap.
  */
 object PressConferenceEngine {
+
+    const val HISTORY_CAP = 60
 
     fun isDue(state: LeagueState): Boolean {
         if (state.week < 2) return false
         return state.lastPressConferenceYear != state.year || (state.week - state.lastPressConferenceWeek) >= 3
     }
 
-    fun generateSession(state: LeagueState): List<PressQuestion> {
-        val riskVenues = state.teams.count { it.stadiumCondition < 40 }
-        val overCap = FreeAgencyMarketEngine.overCapCount(state)
+    fun generateSession(state: LeagueState, rng: Random = Random(state.year * 1009L + state.week * 37L)): List<PressQuestion> {
+        val context = resolvePlaceholders(state)
+        val askedSet = state.askedPressQuestionIds.toSet()
 
-        val q1 = if (state.fanSentiment < 50) {
-            PressQuestion(
-                id = "pq_fans_${state.year}_${state.week}",
-                outlet = "National Sports Daily",
-                topic = "Fan Sentiment",
-                prompt = "Supporter polls sit at ${state.fanSentiment}% after recent friction. How do you win the stands back?",
-                options = listOf(
-                    PressAnswerOption("a1", "DIPLOMATIC", "Listen & Reset", "We hear every supporter clearly and we're investing in fan-first experiences.", fanDelta = 5, ownerDelta = 1, securityDelta = 2),
-                    PressAnswerOption("a2", "BOLD", "Promise Fireworks", "Watch the product over the next month — the best stretch of the year starts now.", fanDelta = 4, tvHypeDelta = 6, ownerDelta = -2, securityDelta = 1),
-                    PressAnswerOption("a3", "TRANSPARENT", "Own the Missteps", "We fell short of our standard and we're publishing our corrective roadmap.", fanDelta = 6, sponsorDelta = 3, ownerDelta = -3, securityDelta = 2)
-                )
-            )
-        } else {
-            PressQuestion(
-                id = "pq_hype_${state.year}_${state.week}",
-                outlet = "PrimeTime Wire",
-                topic = "Ratings Surge",
-                prompt = "TV Hype sits at ${state.tvHype}% entering Week ${state.week}. Is this league built for sustained growth?",
-                options = listOf(
-                    PressAnswerOption("b1", "DIPLOMATIC", "Credit the Athletes", "Our players and clubs deserve the credit — competitive balance drives ratings.", unionDelta = 4, fanDelta = 3, tvHypeDelta = 2),
-                    PressAnswerOption("b2", "BOLD", "Crown the Era", "We are setting the pace for global sports media — bigger deals are coming.", tvHypeDelta = 6, sponsorDelta = 4, ownerDelta = 2, unionDelta = -2),
-                    PressAnswerOption("b3", "TRANSPARENT", "Stay Disciplined", "Growth only lasts if we keep ticket access affordable and books balanced.", sponsorDelta = 3, fanDelta = 4, ownerDelta = 1, securityDelta = 2)
-                )
-            )
+        // Prioritize tags emitted by SimEngine & user actions, plus live state signals
+        val priorityTags = buildList {
+            addAll(state.weeklyEventTags.map { it.uppercase() })
+            if (state.fanSentiment < 45) add("LOW_SENTIMENT")
+            if (state.rivalLeague.isActive) add("RIVAL_LEAGUE")
+            if (state.disciplineCases.any { !it.resolved }) add("DISCIPLINE")
+        }.distinct()
+
+        val selected = mutableListOf<PressQuestion>()
+        val usedIdsThisSession = mutableSetOf<String>()
+
+        // Pick up to 3 distinct event-reactive questions first
+        for (tag in priorityTags) {
+            if (selected.size >= 3) break
+            val picked = pickFromTagBucket(tag, askedSet, usedIdsThisSession, rng)
+            if (picked != null) {
+                usedIdsThisSession += picked.id
+                selected += applyPlaceholders(picked, context)
+            }
         }
 
-        val q2 = if (overCap > 0) {
-            PressQuestion(
-                id = "pq_cap_${state.year}_${state.week}",
-                outlet = "Cap & Contract Ledger",
-                topic = "Salary Cap",
-                prompt = "$overCap club(s) are currently over the \$${state.salaryCap.toInt()}M salary cap. Will you enforce stricter discipline?",
-                options = listOf(
-                    PressAnswerOption("c1", "DIPLOMATIC", "Balance Parity", "Competitive parity matters, and we're working closely with all ownership groups.", ownerDelta = 3, unionDelta = 1),
-                    PressAnswerOption("c2", "BOLD", "Defend Big Spenders", "Ambitious spending puts superstars on prime-time TV — fans love it.", tvHypeDelta = 5, ownerDelta = -3, unionDelta = 5, fanDelta = 2),
-                    PressAnswerOption("c3", "TRANSPARENT", "Back the Cap Floor", "Every club signed the CBA rules. Luxury tax enforcement stays firm.", ownerDelta = 5, sponsorDelta = 2, unionDelta = -4, securityDelta = 2)
-                )
-            )
-        } else {
-            PressQuestion(
-                id = "pq_cba_${state.year}_${state.week}",
-                outlet = "Players Tribune Beat",
-                topic = "Labor Relations",
-                prompt = "With ${state.cbaYearsLeft} year(s) left on the CBA and union mood at ${state.unionHappiness}%, what's your priority?",
-                options = listOf(
-                    PressAnswerOption("d1", "DIPLOMATIC", "Collaborative Talks", "We want open dialogue with players year-round so negotiations never boil over.", unionDelta = 5, fanDelta = 2),
-                    PressAnswerOption("d2", "BOLD", "Hold the Line", "The owners have invested billions — sustainability drives every decision.", ownerDelta = 5, unionDelta = -5, sponsorDelta = 2),
-                    PressAnswerOption("d3", "TRANSPARENT", "Share the Upside", "When revenue rises, both rosters and clubs should share in the growth.", unionDelta = 6, fanDelta = 3, ownerDelta = -3)
-                )
-            )
+        // Fill remaining slots from GENERAL bucket (or any unused prompt if needed)
+        while (selected.size < 3) {
+            val picked = pickFromTagBucket("GENERAL", askedSet, usedIdsThisSession, rng)
+                ?: PressQuestionBank.allQuestions.filter { it.id !in usedIdsThisSession }.randomOrNull(rng)
+                ?: break
+            usedIdsThisSession += picked.id
+            selected += applyPlaceholders(picked, context)
         }
 
-        val q3 = if (riskVenues > 0) {
-            PressQuestion(
-                id = "pq_venue_${state.year}_${state.week}",
-                outlet = "Civic Stadium Desk",
-                topic = "Relocation Risk",
-                prompt = "$riskVenues stadium(s) have dipped below 40% condition. Could fans lose their hometown team?",
-                options = listOf(
-                    PressAnswerOption("e1", "DIPLOMATIC", "Keep Teams Home", "Our first goal is modernizing venues right where those fans live today.", fanDelta = 5, ownerDelta = -2),
-                    PressAnswerOption("e2", "BOLD", "Open to Bids", "Cities that partner with ownership earn world-class sports franchises.", ownerDelta = 6, fanDelta = -5, tvHypeDelta = 3),
-                    PressAnswerOption("e3", "TRANSPARENT", "Co-Fund Upgrades", "Targeted league grants and refreshes can stabilize venues without giveaways.", sponsorDelta = 2, ownerDelta = 2, fanDelta = 2, securityDelta = 2)
-                )
-            )
+        return selected
+    }
+
+    private fun pickFromTagBucket(
+        tag: String,
+        askedIds: Set<String>,
+        excludeSession: Set<String>,
+        rng: Random
+    ): PressQuestion? {
+        val bucket = PressQuestionBank.allQuestions.filter { it.eventTag == tag && it.id !in excludeSession }
+        if (bucket.isEmpty()) return null
+        val fresh = bucket.filter { it.id !in askedIds }
+        // Only recycle a tag bucket once EVERY prompt in that bucket has been asked
+        val pool = if (fresh.isNotEmpty()) fresh else bucket
+        return pool.random(rng)
+    }
+
+    private data class PlaceholderContext(
+        val teamName: String,
+        val playerName: String,
+        val scoreline: String
+    )
+
+    private fun resolvePlaceholders(state: LeagueState): PlaceholderContext {
+        val recentGame = state.schedule.lastOrNull { it.played && it.boxScore != null }
+        val home = recentGame?.let { g -> state.teams.find { it.id == g.homeId } }
+        val away = recentGame?.let { g -> state.teams.find { it.id == g.awayId } }
+        val box = recentGame?.boxScore
+
+        val featuredTeam = state.teams
+            .firstOrNull { t -> state.players.any { it.teamId == t.id && (it.injuryWeeks > 0 || it.suspensionWeeks > 0) } }
+            ?: home
+            ?: state.teams.maxByOrNull { it.wins }
+        val teamName = featuredTeam?.let { "${it.city} ${it.name}" } ?: state.leagueName
+
+        val featuredPlayer = state.players
+            .firstOrNull { it.milestones.any { m -> m.contains("Called Up", ignoreCase = true) } }
+            ?: state.players.firstOrNull { it.injuryWeeks > 0 || it.suspensionWeeks > 0 }
+            ?: state.players.maxByOrNull { it.rating }
+        val playerName = featuredPlayer?.name ?: "their franchise star"
+
+        val scoreline = if (home != null && away != null && box != null) {
+            "${away.abbreviation} ${box.awayScore}–${home.abbreviation} ${box.homeScore}"
         } else {
-            PressQuestion(
-                id = "pq_global_${state.year}_${state.week}",
-                outlet = "Global Hoops Journal",
-                topic = "League Vision",
-                prompt = "With ${state.teams.size} clubs competing for the crown, where should the commissioner's office focus next?",
-                options = listOf(
-                    PressAnswerOption("f1", "DIPLOMATIC", "Strengthen Foundations", "Deepening existing rivalries and academies builds a century-long legacy.", fanDelta = 4, ownerDelta = 2, securityDelta = 2),
-                    PressAnswerOption("f2", "BOLD", "Expand Globally", "New continents and bigger stages are the future of this sport.", tvHypeDelta = 6, sponsorDelta = 3, ownerDelta = 2, unionDelta = -2),
-                    PressAnswerOption("f3", "TRANSPARENT", "Let Data Decide", "We track attendance, health, and parity every week before making moves.", sponsorDelta = 4, ownerDelta = 3, securityDelta = 2)
-                )
-            )
+            "last week's showcase thriller"
         }
 
-        return listOf(q1, q2, q3)
+        return PlaceholderContext(teamName = teamName, playerName = playerName, scoreline = scoreline)
+    }
+
+    private fun applyPlaceholders(question: PressQuestion, ctx: PlaceholderContext): PressQuestion {
+        fun fill(text: String): String = text
+            .replace("{teamName}", ctx.teamName)
+            .replace("{playerName}", ctx.playerName)
+            .replace("{scoreline}", ctx.scoreline)
+
+        return question.copy(
+            prompt = fill(question.prompt),
+            options = question.options.map { opt ->
+                opt.copy(quote = fill(opt.quote))
+            }
+        )
     }
 
     fun applyAnswer(state: LeagueState, question: PressQuestion, option: PressAnswerOption): LeagueState {
-        val avgOwnerShift = option.ownerDelta
+        val updatedHistory = (state.askedPressQuestionIds.filterNot { it == question.id } + question.id)
+            .takeLast(HISTORY_CAP)
         return state.copy(
             fanSentiment = (state.fanSentiment + option.fanDelta).coerceIn(0, 100),
-            smallMarketApproval = (state.smallMarketApproval + avgOwnerShift).coerceIn(0, 100),
-            bigMarketApproval = (state.bigMarketApproval + avgOwnerShift).coerceIn(0, 100),
+            smallMarketApproval = (state.smallMarketApproval + option.ownerDelta).coerceIn(0, 100),
+            bigMarketApproval = (state.bigMarketApproval + option.ownerDelta).coerceIn(0, 100),
             unionHappiness = (state.unionHappiness + option.unionDelta).coerceIn(0, 100),
             sponsorTrust = (state.sponsorTrust + option.sponsorDelta).coerceIn(0, 100),
             tvHype = (state.tvHype + option.tvHypeDelta).coerceIn(0, 100),
             jobSecurity = (state.jobSecurity + option.securityDelta).coerceIn(10, 100),
+            askedPressQuestionIds = updatedHistory,
             newsTicker = NewsTickerHelper.prepend(
                 state.newsTicker,
                 NewsItem(
